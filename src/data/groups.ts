@@ -15,6 +15,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore'
+import { dropCopies, unlistGroup } from './plans'
 
 export interface Profile {
   name: string
@@ -178,6 +179,7 @@ export const turnOffLinks = (db: Firestore, gid: string) =>
 export async function removeMember(db: Firestore, gid: string, uid: string) {
   const batch = writeBatch(db)
   batch.delete(memberRef(db, gid, uid))
+  await dropCopies(db, batch, gid, uid)
   batch.update(groupRef(db, gid), {
     memberCount: increment(-1),
     inviteEpoch: increment(1),
@@ -192,6 +194,7 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string) {
   const batch = writeBatch(db)
   batch.delete(memberRef(db, group.id, uid))
   batch.update(userRef(db, uid), { groupIds: arrayRemove(group.id) })
+  await dropCopies(db, batch, gid, uid)
   if (group.memberCount === 1) {
     batch.delete(groupRef(db, group.id))
   } else {
@@ -203,6 +206,7 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string) {
     batch.update(groupRef(db, group.id), change)
   }
   await batch.commit()
+  await unlistGroup(db, uid, gid)
 }
 
 export const inviteUrl = (origin: string, code: string) => `${origin}/join/${code}`

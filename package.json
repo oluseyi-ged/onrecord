@@ -7,7 +7,7 @@
     "emulators": "firebase emulators:start --project demo-onrecord",
     "typecheck": "tsc --noEmit",
     "test": "vitest run src",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-onrecord 'vitest run tests'",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-onrecord 'vitest run tests --no-file-parallelism'",
     "test:e2e": "firebase emulators:exec --only firestore,auth --project demo-onrecord 'playwright test'",
     "check": "npm run typecheck && npm test && npm run test:rules && npm run test:e2e && npm run build",
     "build": "vite build",

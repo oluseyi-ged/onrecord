@@ -27,6 +27,128 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
+    // Midnight in Lagos. The tests swap this line to try life after the lock.
+    function yearLock() { return timestamp.date(2026, 12, 31) + duration.value(23, 'h'); }
+    function isLocked(plan) {
+      return plan.replaces != null
+        || (request.time >= yearLock() && request.time >= plan.createdAt + duration.value(24, 'h'));
+    }
+
+    function planPath(uid, planId) { return /databases/$(database)/documents/users/$(uid)/plans/$(planId); }
+    function copyPath(gid, uid, planId) {
+      return /databases/$(database)/documents/groups/$(gid)/plans/$(uid + '_' + planId);
+    }
+
+    // A group copy says exactly what the plan says: all of it, or for a private plan only five fields.
+    function matchesPlan(copy, plan) {
+      return copy.diff(plan).addedKeys().size() == 0
+        && copy.diff(plan).changedKeys().size() == 0
+        && (plan.private
+              ? copy.keys().toSet() == ['ownerId', 'private', 'status', 'createdAt', 'statusChangedAt'].toSet()
+              : copy.keys().size() == plan.keys().size() - 2 && !copy.keys().hasAny(['groupIds', 'shared']));
+    }
+
+    match /users/{uid}/plans/{planId} {
+      allow read: if isMe(uid);
+
+      allow create: if isMe(uid) && isActive()
+        && validPlan(request.resource.data)
+        && request.resource.data.ownerId == uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.shared == (request.resource.data.groupIds.size() > 0)
+        && request.resource.data.replaces == null
+        && request.resource.data.replacedBy == null
+        && request.resource.data.needsHelp == false
+        && request.resource.data.reason == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastUpdateAt == request.time
+        && request.resource.data.statusChangedAt == request.time
+        && request.resource.data.lastEventId == 'created'
+        && existsAfter(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
+        && newGroupOk(0) && newGroupOk(1) && newGroupOk(2);
+
+      // Rules have no loops, so the three group positions are written out.
+      function newGroupOk(i) {
+        let ids = request.resource.data.groupIds;
+        return ids.size() <= i
+          || (isMember(ids[i])
+              && matchesPlan(getAfter(copyPath(ids[i], uid, planId)).data, request.resource.data));
+      }
+
+      allow update: if isMe(uid) && isActive()
+        && validPlan(request.resource.data)
+        && (isLocked(resource.data)
+              // After the lock only who can see it may change, and only towards more people.
+              ? onlyChanges(['private', 'groupIds', 'shared'])
+                && (resource.data.private || !request.resource.data.private)
+              : onlyChanges(['title', 'why', 'type', 'target', 'unit', 'current', 'finishBy', 'private', 'groupIds', 'shared']))
+        // Once a group has seen it, it can't be made private.
+        && (resource.data.private || !request.resource.data.private || !resource.data.shared)
+        && request.resource.data.shared == (resource.data.shared || request.resource.data.groupIds.size() > 0)
+        && keptGroupOk(0) && keptGroupOk(1) && keptGroupOk(2)
+        && leftGroupOk(0) && leftGroupOk(1) && leftGroupOk(2);
+
+      // Every group it is in gets the new version. A group you've been removed from can't be written to.
+      function keptGroupOk(i) {
+        let ids = request.resource.data.groupIds;
+        return ids.size() <= i
+          || (!existsAfter(memberPath(ids[i], uid))
+                ? ids[i] in resource.data.groupIds
+                : matchesPlan(getAfter(copyPath(ids[i], uid, planId)).data, request.resource.data));
+      }
+      // Taking it out of a group removes the copy. Once locked, only leaving the group does that.
+      function leftGroupOk(i) {
+        let ids = resource.data.groupIds;
+        return ids.size() <= i
+          || ids[i] in request.resource.data.groupIds
+          || (!existsAfter(copyPath(ids[i], uid, planId))
+              && (!isLocked(resource.data) || !existsAfter(memberPath(ids[i], uid))));
+      }
+
+      allow delete: if isMe(uid) && !isLocked(resource.data)
+        && goneFrom(0) && goneFrom(1) && goneFrom(2);
+
+      function goneFrom(i) {
+        let ids = resource.data.groupIds;
+        return ids.size() <= i || !existsAfter(copyPath(ids[i], uid, planId));
+      }
+
+      function validPlan(p) {
+        return p.keys().hasOnly(['ownerId', 'title', 'why', 'type', 'target', 'unit', 'current', 'finishBy',
+            'status', 'private', 'groupIds', 'shared', 'replaces', 'replacedBy', 'needsHelp', 'reason',
+            'createdAt', 'lastUpdateAt', 'statusChangedAt', 'lastEventId'])
+          && p.keys().size() == 20
+          && validText(p.title, 60) && p.title.size() >= 2
+          && p.why is string && p.why.size() <= 200
+          && p.finishBy is string && p.finishBy.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && p.private is bool
+          && p.groupIds is list && p.groupIds.size() <= 3 && p.groupIds.toSet().size() == p.groupIds.size()
+          && (p.type == 'number'
+                ? p.target is number && p.target > 0 && p.target <= 1000000000
+                  && p.unit is string && p.unit.size() <= 20
+                  && p.current is number && p.current >= 0 && p.current <= 1000000000
+                : p.target == null && p.unit == null
+                  && ((p.type == 'weekly' && p.current == 0)
+                      || (p.type == 'simple' && p.current in [0, 25, 50, 80])));
+      }
+
+      // History is only ever added to. It goes with its plan, and only before the lock.
+      match /events/{eventId} {
+        allow read: if isMe(uid);
+        allow create: if isMe(uid)
+          && eventId == 'created'
+          && request.resource.data.keys().hasOnly(['type', 'at', 'ownerId'])
+          && request.resource.data.type == 'created'
+          && request.resource.data.at == request.time
+          && request.resource.data.ownerId == uid
+          && !exists(planPath(uid, planId))
+          && existsAfter(planPath(uid, planId));
+        allow delete: if isMe(uid)
+          && !isLocked(get(planPath(uid, planId)).data)
+          && !existsAfter(planPath(uid, planId));
+      }
+    }
+
     match /users/{uid} {
       allow get: if isMe(uid);
 
@@ -171,6 +293,43 @@ service cloud.firestore {
           && request.time < invite.createdAt + duration.value(14, 'd')
           && getAfter(groupPath(gid)).data.memberCount == group.memberCount + 1;
       }
+    }
+
+    // Copies of members' plans, one per plan per group, named <owner>_<plan>.
+    match /groups/{gid}/plans/{copyId} {
+      allow read: if isMember(gid);
+
+      allow create, update: if isMe(request.resource.data.ownerId)
+        && existsAfter(memberPath(gid, request.auth.uid))
+        && copyId.split('_')[0] == request.auth.uid
+        && gid in getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data.groupIds
+        && matchesPlan(request.resource.data, getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data);
+
+      // Yours goes when you take the plan or yourself out. The admin's removal takes it too.
+      allow delete: if signedIn()
+        && (copyId.split('_')[0] == request.auth.uid
+              ? !existsAfter(memberPath(gid, request.auth.uid))
+                || !existsAfter(planPath(request.auth.uid, copyId.split('_')[1]))
+                || !(gid in getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data.groupIds)
+              : isAdmin(gid) && !existsAfter(memberPath(gid, copyId.split('_')[0])));
+    }
+
+    // Group history holds no titles or words, only who, what and when.
+    match /groups/{gid}/events/{eventId} {
+      allow read: if isMember(gid);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['type', 'at', 'ownerId', 'planId'])
+        && request.resource.data.type == 'created'
+        && request.resource.data.at == request.time
+        && request.resource.data.ownerId == request.auth.uid
+        && eventId == request.auth.uid + '_' + request.resource.data.planId + '_created'
+        && !exists(planPath(request.auth.uid, request.resource.data.planId))
+        && gid in getAfter(planPath(request.auth.uid, request.resource.data.planId)).data.groupIds;
+
+      allow delete: if isMe(resource.data.ownerId)
+        && !isLocked(get(planPath(request.auth.uid, resource.data.planId)).data)
+        && !existsAfter(planPath(request.auth.uid, resource.data.planId));
     }
 
     // Anyone holding the exact code can read a live invitation. Listing is denied.
