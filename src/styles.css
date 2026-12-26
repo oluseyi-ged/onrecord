@@ -291,7 +291,7 @@ button:disabled.btn-record { opacity: 0.6; }
 .wax.press { animation: press 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
 @keyframes press { from { transform: scale(1.5); opacity: 0; } }
 .days { display: flex; align-items: flex-end; gap: 14px; font-size: 20px; line-height: 25px; font-weight: 650; }
-.days span { font-size: 104px; line-height: 84px; font-weight: 900; font-stretch: 78%; letter-spacing: -0.03em; }
+.days span { white-space: nowrap; flex: none; font-size: 104px; line-height: 84px; font-weight: 900; font-stretch: 78%; letter-spacing: -0.03em; }
 .letter-text { white-space: pre-wrap; }
 
 /* Group */
@@ -314,3 +314,4 @@ button:disabled.btn-record { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) {
   .drop-title .draw, .wax.press { animation: none; }
 }
+.sage .display { font-size: clamp(48px, 15vw, 62px); line-height: 0.95; font-stretch: 80%; }
