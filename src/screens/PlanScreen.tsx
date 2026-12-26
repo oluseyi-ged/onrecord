@@ -141,7 +141,10 @@ function One({ plan }: { plan: Plan }) {
         {plan.replacedBy && <Link className="btn" to={`/plans/${plan.replacedBy}`}>See the new plan</Link>}
         {/* Phones keep the rarer actions folded away; a laptop has room for them. */}
         <details className="more" open={wide || undefined}>
-          <summary className="link">More</summary>
+          <summary className="link">
+            <span className="closed">More</span>
+            <span className="opened">Less</span>
+          </summary>
           <div className="actions-more">
         {active && (
           <>

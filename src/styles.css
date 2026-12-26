@@ -233,7 +233,23 @@ summary.link::-webkit-details-marker { display: none; }
 .more { display: flex; flex-direction: column; }
 .more summary { margin: 0 auto; width: max-content; }
 .actions-more { display: flex; flex-direction: column; gap: 6px; }
+.more .opened, .more[open] .closed { display: none; }
+.more[open] .opened { display: inline; }
 @media (min-width: 900px) { .more summary { display: none; } }
+/* Open on a phone, it reads as a list: one action to a line. */
+@media (max-width: 899px) {
+  .actions-more { gap: 0; margin-top: 6px; }
+  .actions-more .split { display: contents; }
+  .actions-more > .link, .actions-more .split > .link, .actions-more > .confirm {
+    align-self: stretch;
+    justify-content: flex-start;
+    min-height: 52px;
+    border-top: var(--line);
+    text-decoration: none;
+  }
+  .actions-more > :last-child { border-bottom: var(--line); }
+  .actions-more > .confirm { padding: 14px 0; }
+}
 
 /* Whose plans are showing, on a phone. */
 .who { display: flex; gap: 8px; overflow-x: auto; padding: 10px var(--side); border-top: var(--line); }
