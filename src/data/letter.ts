@@ -1,36 +1,30 @@
-import {
-  doc,
-  getDoc,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  writeBatch,
-  type Firestore,
-} from 'firebase/firestore'
+import { doc, getDoc, updateDoc, type Firestore } from 'firebase/firestore'
+// The words themselves only go through the Lite client, which keeps nothing on the device.
+import * as lite from 'firebase/firestore/lite'
 
-const draftRef = (db: Firestore, uid: string) => doc(db, 'users', uid, 'drafts', 'letter-2027')
-const letterRef = (db: Firestore, uid: string) => doc(db, 'letters', `${uid}_2027`)
+const draftRef = (vault: lite.Firestore, uid: string) => lite.doc(vault, 'users', uid, 'drafts', 'letter-2027')
+const letterRef = (vault: lite.Firestore, uid: string) => lite.doc(vault, 'letters', `${uid}_2027`)
 const memberRef = (db: Firestore, gid: string, uid: string) => doc(db, 'groups', gid, 'members', uid)
 
-export const loadDraft = async (db: Firestore, uid: string): Promise<string> =>
-  (await getDoc(draftRef(db, uid))).data()?.text ?? ''
+export const loadDraft = async (vault: lite.Firestore, uid: string): Promise<string> =>
+  (await lite.getDoc(draftRef(vault, uid))).data()?.text ?? ''
 
-export const saveDraft = (db: Firestore, uid: string, text: string) =>
-  setDoc(draftRef(db, uid), { text, updatedAt: serverTimestamp() })
+export const saveDraft = (vault: lite.Firestore, uid: string, text: string) =>
+  lite.setDoc(draftRef(vault, uid), { text, updatedAt: lite.serverTimestamp() })
 
 /** Sealing moves the words out of reach and records that it happened. */
-export async function sealLetter(db: Firestore, uid: string, text: string) {
-  const at = serverTimestamp()
-  const batch = writeBatch(db)
-  batch.set(letterRef(db, uid), { ownerId: uid, text, sealedAt: at })
-  batch.delete(draftRef(db, uid))
-  batch.update(doc(db, 'users', uid), { sealedAt: at })
+export async function sealLetter(vault: lite.Firestore, uid: string, text: string) {
+  const at = lite.serverTimestamp()
+  const batch = lite.writeBatch(vault)
+  batch.set(letterRef(vault, uid), { ownerId: uid, text, sealedAt: at })
+  batch.delete(draftRef(vault, uid))
+  batch.update(lite.doc(vault, 'users', uid), { sealedAt: at })
   await batch.commit()
 }
 
 /** Refused by the rules until it opens. */
-export const openLetter = async (db: Firestore, uid: string): Promise<string> =>
-  (await getDoc(letterRef(db, uid))).data()?.text ?? ''
+export const openLetter = async (vault: lite.Firestore, uid: string): Promise<string> =>
+  (await lite.getDoc(letterRef(vault, uid))).data()?.text ?? ''
 
 /** Shows friends who has sealed one, or hides it. Safe to run again. */
 export async function showSealed(db: Firestore, uid: string, groupIds: string[], show: boolean) {

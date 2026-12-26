@@ -24,6 +24,7 @@ import * as groups from '../src/data/groups'
 import * as letter from '../src/data/letter'
 import * as plans from '../src/data/plans'
 import type { PlanInput } from '../src/plan'
+import { vault } from './vault'
 
 const RULES = readFileSync('firestore.rules', 'utf8')
 
@@ -386,8 +387,8 @@ describe('the letter', () => {
   beforeEach(() => env.clearFirestore())
   const sealed = async () => {
     const ada = await signUp('ada')
-    await letter.saveDraft(ada, 'ada', 'Dear December me,\n\nDid you do it?')
-    await letter.sealLetter(ada, 'ada', 'Dear December me,\n\nDid you do it?')
+    await letter.saveDraft(vault('ada'), 'ada', 'Dear December me,\n\nDid you do it?')
+    await letter.sealLetter(vault('ada'), 'ada', 'Dear December me,\n\nDid you do it?')
     return ada
   }
 
@@ -400,25 +401,25 @@ describe('the letter', () => {
       await assertFails(getDoc(ref))
       await assertFails(updateDoc(ref, { text: 'Easier words' }))
       await assertFails(deleteDoc(ref))
-      await assertFails(letter.sealLetter(ada, 'ada', 'Again'))
-      await assertFails(letter.saveDraft(ada, 'ada', 'Again'))
+      await assertFails(letter.sealLetter(vault('ada'), 'ada', 'Again'))
+      await assertFails(letter.saveDraft(vault('ada'), 'ada', 'Again'))
       await assertFails(updateDoc(doc(ada, 'users/ada'), { sealedAt: serverTimestamp() }))
     })
 
     test('nobody else can read the draft or the letter', async () => {
-      const ada = await signUp('ada')
-      await letter.saveDraft(ada, 'ada', 'Mine')
+      await signUp('ada')
+      await letter.saveDraft(vault('ada'), 'ada', 'Mine')
       const eve = await signUp('eve')
       await assertFails(getDoc(doc(eve, 'users/ada/drafts/letter-2027')))
       await assertFails(getDoc(doc(eve, 'letters/ada_2027')))
-      await assertFails(letter.sealLetter(eve, 'ada', 'Forged'))
+      await assertFails(letter.sealLetter(vault('eve'), 'ada', 'Forged'))
     })
 
     test('friends see who sealed one only when it is true and allowed', async () => {
       const ada = await signUp('ada')
       const gid = await groups.createGroup(ada, person('ada'), 'G')
       await assertFails(letter.showSealed(ada, 'ada', [gid], true))
-      await letter.sealLetter(ada, 'ada', 'Sealed')
+      await letter.sealLetter(vault('ada'), 'ada', 'Sealed')
       await assertSucceeds(letter.showSealed(ada, 'ada', [gid], true))
       await assertSucceeds(letter.showSealed(ada, 'ada', [gid], false))
     })
@@ -426,13 +427,13 @@ describe('the letter', () => {
 
   test('it can be read once it opens', async () => {
     await load({ letterOpens: 'timestamp.date(2020, 1, 1)' })
-    const ada = await sealed()
-    expect(await letter.openLetter(ada, 'ada')).toContain('Did you do it?')
+    await sealed()
+    expect(await letter.openLetter(vault('ada'), 'ada')).toContain('Did you do it?')
   })
 
   test('it cannot be sealed after the last day', async () => {
     await load({ sealBy: 'timestamp.date(2020, 1, 1)' })
-    const ada = await signUp('ada')
-    await assertFails(letter.sealLetter(ada, 'ada', 'Too late'))
+    await signUp('ada')
+    await assertFails(letter.sealLetter(vault('ada'), 'ada', 'Too late'))
   })
 })

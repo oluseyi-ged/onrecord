@@ -1,6 +1,6 @@
 import { collection, doc, onSnapshot } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
-import { db } from '../firebase'
+import { db, watchDoc } from '../firebase'
 import type { Plan } from '../plan'
 import { errorMessage } from '../ui'
 
@@ -33,7 +33,7 @@ export function usePlan(uid: string, planId: string) {
   const [error, setError] = useState<string | null>(null)
   useEffect(
     () =>
-      onSnapshot(
+      watchDoc(
         doc(db, 'users', uid, 'plans', planId),
         (snap) => setPlan(snap.exists() ? ({ id: planId, ...snap.data(estimate) } as Plan) : null),
         (e) => setError(errorMessage(e)),

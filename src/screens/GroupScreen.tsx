@@ -11,6 +11,7 @@ import { NotInGroup } from './NotInGroup'
 import { day, PlanRow } from './PlanRow'
 import { useFeed } from './useFeed'
 import { useGroup } from './useGroup'
+import { useWide } from './useMedia'
 import { useNow } from './useNow'
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
@@ -70,7 +71,10 @@ export function GroupScreen() {
   const feed = useFeed(gid)
   const now = useNow()
   const [inviting, setInviting] = useState(false)
-  const [view, setView] = useState<'latest' | 'plans'>('latest')
+  const wide = useWide()
+  const [picked, setView] = useState<'latest' | 'plans'>()
+  // A laptop has room for everyone side by side, so it opens there.
+  const view = picked ?? (wide ? 'plans' : 'latest')
 
   // A letter sealed before joining shows here too, unless it's been hidden.
   const mine = members?.find((m) => m.uid === person.uid)
@@ -92,14 +96,17 @@ export function GroupScreen() {
       `joined ${day.format(m.joinedAt.toDate())}`].filter(Boolean).join(', ')
 
   return (
-    <main className="screen">
+    <main className="screen wide">
       <header className="head">
         <h1>{group.name}</h1>
-        {!alone && (
-          <button type="button" className="link" aria-expanded={inviting} onClick={() => setInviting(!inviting)}>
-            Invite
-          </button>
-        )}
+        <div className="head-actions">
+          {!alone && (
+            <button type="button" className="link" aria-expanded={inviting} onClick={() => setInviting(!inviting)}>
+              Invite
+            </button>
+          )}
+          {wide && <Link className="btn" to="/plans/new">Add a plan</Link>}
+        </div>
       </header>
       <div className="tabs">
         {(['latest', 'plans'] as const).map((tab) => (
@@ -122,7 +129,7 @@ export function GroupScreen() {
             })}
           </ul>
         ) : (
-          <ul>
+          <ul className="everyone">
             {members.map((member) => {
               const theirs = plans.filter((p) => p.ownerId === member.uid && p.status !== 'changed')
               return (

@@ -15,6 +15,8 @@ import { Settings } from './screens/Settings'
 import { SignIn } from './screens/SignIn'
 import { UpdateScreen } from './screens/UpdateScreen'
 import { useSession } from './session'
+import { Deleting } from './screens/Deleting'
+import { useOnline } from './screens/useMedia'
 import { ErrorText, Loading } from './ui'
 
 /** Keeps the address while signing in, so people land where they were going. */
@@ -24,12 +26,15 @@ function SignedIn() {
   if (error && !profile) return <main className="screen pad"><ErrorText>{error}</ErrorText></main>
   if (user === undefined || profile === undefined) return <Loading />
   if (profile === null) return <NameStep />
+  if (profile.deleting) return <Deleting />
   return <Outlet />
 }
 
 export function App() {
+  const online = useOnline()
   return (
     <BrowserRouter>
+      {!online && <p className="offline" role="status">You’re offline. Showing what was last loaded.</p>}
       <Routes>
         <Route path="/join/:code" element={<Join />} />
         <Route element={<SignedIn />}>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { loadDraft, openLetter, saveDraft, sealLetter, showSealed } from '../data/letter'
-import { db } from '../firebase'
+import { db, vault } from '../firebase'
 import { LETTER_LIMIT, LETTER_OPENS, PRIVACY_NOTE, SEAL_BY } from '../plan'
 import { useMe } from '../session'
 import { Confirm, ErrorText, errorMessage, Loading, TextArea } from '../ui'
@@ -33,11 +33,11 @@ function Draft({ onSealed }: { onSealed: () => void }) {
   const pending = useRef<string | null>(null)
 
   useEffect(() => {
-    loadDraft(db, person.uid).then(setText, (e: unknown) => setError(errorMessage(e)))
+    loadDraft(vault, person.uid).then(setText, (e: unknown) => setError(errorMessage(e)))
     // Anything typed in the last second is saved on the way out.
     return () => {
       clearTimeout(timer.current)
-      if (pending.current !== null) void saveDraft(db, person.uid, pending.current)
+      if (pending.current !== null) void saveDraft(vault, person.uid, pending.current)
     }
   }, [person.uid])
 
@@ -47,7 +47,7 @@ function Draft({ onSealed }: { onSealed: () => void }) {
     pending.current = next
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
-      saveDraft(db, person.uid, next).then(
+      saveDraft(vault, person.uid, next).then(
         () => {
           if (pending.current !== next) return
           pending.current = null
@@ -62,7 +62,7 @@ function Draft({ onSealed }: { onSealed: () => void }) {
   async function seal() {
     clearTimeout(timer.current)
     pending.current = null
-    await sealLetter(db, person.uid, text ?? '')
+    await sealLetter(vault, person.uid, text ?? '')
     if (!profile.hideSeal) await showSealed(db, person.uid, profile.groupIds, true).catch(() => {})
     onSealed()
   }
@@ -103,7 +103,7 @@ export function Letter() {
   const open = !!sealedAt && now >= LETTER_OPENS
 
   useEffect(() => {
-    if (open) openLetter(db, person.uid).then(setText, (e: unknown) => setError(errorMessage(e)))
+    if (open) openLetter(vault, person.uid).then(setText, (e: unknown) => setError(errorMessage(e)))
   }, [open, person.uid])
 
   if (!sealedAt && !justSealed) {

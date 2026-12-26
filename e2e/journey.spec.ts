@@ -11,6 +11,24 @@ async function createAccount(page: Page, name: string) {
   await page.getByRole('button', { name: 'Continue' }).click()
 }
 
+/** Looks through everything the browser has stored for some words. */
+async function holdsOnDevice(words: string) {
+  for (const { name } of await indexedDB.databases()) {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const open = indexedDB.open(name!)
+      open.onsuccess = () => resolve(open.result)
+    })
+    for (const store of db.objectStoreNames) {
+      const rows = await new Promise<unknown[]>((resolve) => {
+        const all = db.transaction(store).objectStore(store).getAll()
+        all.onsuccess = () => resolve(all.result)
+      })
+      if (JSON.stringify(rows).includes(words)) return true
+    }
+  }
+  return false
+}
+
 test('two people on two phones end up in the same group', async ({ browser }) => {
   test.setTimeout(90_000)
   const ada = await (await browser.newContext()).newPage()
@@ -119,6 +137,8 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByRole('button', { name: 'Seal my letter' }).click()
   await expect(ben.getByText('days until you can open it')).toBeVisible()
   await expect(ben.getByText('Did you do it?')).toBeHidden()
+  // Nor may a copy stay behind on the phone, where it could be read before it opens.
+  await expect.poll(() => ben.evaluate(holdsOnDevice, 'Did you do it?')).toBe(false)
   await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
   await expect(ada.getByText('letter sealed')).toBeVisible()
   await ben.goto(ada.url())
@@ -129,6 +149,12 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await expect(ben.getByText('You’re not in this group.')).toBeVisible()
   await ben.goto(link)
   await expect(ben.getByText('This link no longer works.')).toBeVisible()
+
+  await ben.goto('/settings')
+  await ben.getByRole('button', { name: 'Delete my account' }).click()
+  await ben.getByLabel('Your password').fill('correct-horse')
+  await ben.getByRole('button', { name: 'Delete everything' }).click()
+  await expect(ben.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
 
   await ada.getByRole('button', { name: 'Leave group' }).click()
   await ada.getByRole('button', { name: 'Leave group' }).click()

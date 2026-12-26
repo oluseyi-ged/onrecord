@@ -315,3 +315,18 @@ button:disabled.btn-record { opacity: 0.6; }
   .drop-title .draw, .wax.press { animation: none; }
 }
 .sage .display { font-size: clamp(48px, 15vw, 62px); line-height: 0.95; font-stretch: 80%; }
+
+.offline { padding: 10px var(--side); background: var(--ink); color: var(--paper); font-size: 15px; font-weight: 650; text-align: center; }
+.head-actions { display: flex; align-items: center; gap: 28px; flex: none; }
+
+/* Laptop: members side by side. */
+@media (min-width: 900px) {
+  .screen.wide { max-width: none; --side: 36px; }
+  .wide .everyone { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-content: start; border-top: var(--line); }
+  .wide .member { --side: 24px; border-right: var(--line); border-bottom: var(--line); }
+  .wide .member-head { border-top: 0; }
+  .wide .member .plan-row { min-height: 112px; }
+  .wide .member .plan-title { font-size: 27px; line-height: 29px; }
+  .wide .feed { max-width: 720px; }
+}
+.row > .choice { border: 0; }

@@ -1,8 +1,8 @@
 import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
-import { doc, onSnapshot } from 'firebase/firestore'
+import { doc } from 'firebase/firestore'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Person, Profile } from './data/groups'
-import { auth, db } from './firebase'
+import { auth, db, watchDoc } from './firebase'
 import { errorMessage } from './ui'
 
 interface Session {
@@ -30,7 +30,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user) return
-    return onSnapshot(
+    return watchDoc(
       doc(db, 'users', user.uid),
       (snap) => setProfile(snap.exists() ? (snap.data() as Profile) : null),
       (e) => setError(errorMessage(e)),

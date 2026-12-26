@@ -3,11 +3,13 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { renameSelf } from '../data/groups'
 import { setHideSeal, showSealed } from '../data/letter'
-import { auth, db } from '../firebase'
+import { markDeleting } from '../data/account'
+import { auth, db, forgetDevice } from '../firebase'
 import { PRIVACY_NOTE } from '../plan'
 import { useMe } from '../session'
 import { ErrorText, Field, useAction } from '../ui'
 import { displayNameError, LIMITS } from '../validate'
+import { SignInAgain } from './reauth'
 
 export function Settings() {
   const { person, profile } = useMe()
@@ -15,6 +17,7 @@ export function Settings() {
   const [saved, setSaved] = useState(false)
   const { busy, error, run } = useAction()
   const seal = useAction()
+  const [leaving, setLeaving] = useState(false)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -56,9 +59,23 @@ export function Settings() {
         </div>
         <p className="row">{PRIVACY_NOTE}</p>
         <div className="row">
-          <button type="button" className="link" onClick={() => void signOut(auth)}>
+          <button type="button" className="link" onClick={() => void signOut(auth).then(forgetDevice)}>
             Sign out
           </button>
+        </div>
+        <div className="row stack">
+          {leaving ? (
+            <>
+              <p>
+                This removes your plans, their history, your letter and your name from your groups, for good.
+                It can’t be undone.
+              </p>
+              <SignInAgain action="Delete everything" then={() => markDeleting(db, person.uid)} />
+              <button type="button" className="link" onClick={() => setLeaving(false)}>Keep my account</button>
+            </>
+          ) : (
+            <button type="button" className="link" onClick={() => setLeaving(true)}>Delete my account</button>
+          )}
         </div>
       </div>
     </main>

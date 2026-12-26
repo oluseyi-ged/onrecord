@@ -10,6 +10,7 @@ import * as groups from '../src/data/groups'
 import * as letter from '../src/data/letter'
 import * as plans from '../src/data/plans'
 import type { PlanInput } from '../src/plan'
+import { vault } from './vault'
 
 let env: RulesTestEnvironment
 // Everything is locked, so only the way out can remove it.
@@ -59,7 +60,7 @@ async function busyBen() {
   const secret = await plans.createPlan(ben, 'ben', input({ private: true }))
   await groups.leaveGroup(ben, 'ben', gids[1])
   await groups.removeMember(ada, gids[2], 'ben')
-  await letter.sealLetter(ben, 'ben', 'Ben letter')
+  await letter.sealLetter(vault('ben'), 'ben', 'Ben letter')
   const adas = await plans.createPlan(ada, 'ada', input({ title: 'Ada plan', groupIds: [gids[0]] }))
   return { ada, ben, gids, own, all, id, secret, adas }
 }
@@ -111,7 +112,7 @@ test('deleting is one way, and nothing new can be added', async () => {
   await assertFails(plans.act(ben, 'ben', id, { type: 'revived' }))
   await assertFails(groups.createGroup(ben, person('ben'), 'New'))
   await assertFails(groups.createInvite(ben, person('ben'), gids[0]))
-  await assertFails(letter.saveDraft(ben, 'ben', 'Again'))
+  await assertFails(letter.saveDraft(vault('ben'), 'ben', 'Again'))
   // An event can't be removed and then written again with other words.
   await deleteDoc(doc(ben, 'users/ben/plans', secret, 'events', 'created'))
   await assertFails(setDoc(doc(ben, 'users/ben/plans', secret, 'events', 'created'),

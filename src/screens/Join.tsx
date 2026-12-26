@@ -5,6 +5,7 @@ import { db } from '../firebase'
 import { useMe, useSession } from '../session'
 import { ErrorText, errorCode, errorMessage, Loading, useAction } from '../ui'
 import { LIMITS } from '../validate'
+import { Deleting } from './Deleting'
 import { NameStep } from './NameStep'
 import { SignInForm } from './SignIn'
 import { usePrune } from './usePrune'
@@ -73,6 +74,7 @@ export function Join() {
       </main>
     )
   if (user && profile === null) return <NameStep />
+  if (profile?.deleting) return <Deleting />
 
   return (
     <main className="screen pad sage">

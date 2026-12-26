@@ -1,7 +1,7 @@
 import { collection, doc, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
 import { isDenied, type Group, type Member } from '../data/groups'
-import { db } from '../firebase'
+import { db, watchDoc } from '../firebase'
 import { errorMessage } from '../ui'
 
 /** Live while the screen is open. `group` is null once it's gone or you're out of it. */
@@ -12,7 +12,7 @@ export function useGroup(gid: string) {
 
   useEffect(() => {
     const fail = (e: unknown) => (isDenied(e) ? setGroup(null) : setError(errorMessage(e)))
-    const stopGroup = onSnapshot(
+    const stopGroup = watchDoc(
       doc(db, 'groups', gid),
       (snap) => setGroup(snap.exists() ? ({ id: gid, ...snap.data() } as Group) : null),
       fail,
