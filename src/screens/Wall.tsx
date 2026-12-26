@@ -72,7 +72,8 @@ function draw(name: string, entries: WallEntry[]): HTMLCanvasElement {
   return canvas
 }
 
-export function Wall() {
+/** Your year as an image, made on this device, with buttons to share or save it. */
+export function YearPicture() {
   const { person } = useMe()
   const { plans, error } = usePlans(person.uid)
   const now = useNow(60_000)
@@ -104,10 +105,7 @@ export function Wall() {
   const canShare = !!picture && !!navigator.canShare?.({ files: [picture.file] })
 
   return (
-    <main className="screen pad">
-      <Link className="link back" to="/">Your 2027</Link>
-      <h1 className="display">Your year as a picture</h1>
-      <p>Private plans and your reasons are left off.</p>
+    <>
       <ErrorText>{error ?? (failed ? 'Couldn’t make the picture. Try again.' : null)}</ErrorText>
       {entries?.length === 0 ? (
         <p>There’s nothing to draw yet. Add a plan that isn’t private.</p>
@@ -129,6 +127,17 @@ export function Wall() {
           </>
         )
       )}
+    </>
+  )
+}
+
+export function Wall() {
+  return (
+    <main className="screen pad">
+      <Link className="link back" to="/">Your 2027</Link>
+      <h1 className="display">Your year as a picture</h1>
+      <p>Private plans and your reasons are left off.</p>
+      <YearPicture />
     </main>
   )
 }

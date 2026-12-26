@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { focusedPlan } from '../data/extras'
 import { countdown, PLAN_LIMITS, YEAR_LOCK, type Plan } from '../plan'
+import { REVIEW_OPENS } from '../review'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
 import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
@@ -43,6 +44,12 @@ export function Home() {
         )}
         {(error ?? knockError ?? witnessError) && (
           <div className="row"><ErrorText>{error ?? knockError ?? witnessError}</ErrorText></div>
+        )}
+        {now >= REVIEW_OPENS && (
+          <Link className="lock-strip" to="/review">
+            <span>Your year is ready</span>
+            <span>Read it</span>
+          </Link>
         )}
         <RollCallStrip now={now} />
         {!plans && !error && <p className="row" role="status">Loading…</p>}

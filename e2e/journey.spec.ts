@@ -326,6 +326,23 @@ test('a saved letter survives opening it offline, and a lone account deletes cle
   await other.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(other.getByRole('heading', { name: 'Your 2027', exact: true })).toBeVisible()
 
+  // The year in review is closed until 31 December 2027; then it tells the story in order.
+  await other.goto('/plans/new')
+  await other.getByLabel('Plan', { exact: true }).fill('Read more')
+  await other.getByLabel('Simple').check()
+  await other.getByRole('button', { name: 'Add plan' }).click()
+  await other.getByRole('button', { name: 'Mark as done' }).click()
+  await other.getByRole('button', { name: 'Mark as done' }).click()
+  await expect(other.locator('.history').getByText('Done.')).toBeVisible()
+  await other.goto('/review')
+  await expect(other.getByText('It opens on 31 December 2027')).toBeVisible()
+  await other.clock.setFixedTime(new Date('2027-12-31T09:00:00Z'))
+  await other.goto('/')
+  await other.getByRole('link', { name: 'Your year is ready' }).click()
+  await expect(other.locator('.history .entry')).toContainText(['Planned: Read more', 'Finished: Read more'])
+  await expect(other.getByRole('img', { name: /Read more, Done/ })).toBeVisible()
+  await other.screenshot({ path: 'test-results/review.png', fullPage: true })
+
   await other.goto('/settings')
   await other.getByRole('button', { name: 'Delete my account' }).click()
   await other.getByLabel('Your password').fill('correct-horse')

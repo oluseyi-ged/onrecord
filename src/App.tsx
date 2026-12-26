@@ -13,6 +13,7 @@ import { PlanForm } from './screens/PlanForm'
 import { PlanScreen } from './screens/PlanScreen'
 import { GoalPage, WindowPage } from './screens/Reached'
 import { NewTogether, TogetherScreen } from './screens/Together'
+import { Review } from './screens/Review'
 import { Settings } from './screens/Settings'
 import { SignIn } from './screens/SignIn'
 import { UpdateScreen } from './screens/UpdateScreen'
@@ -50,6 +51,7 @@ export function App() {
           <Route path="/plans/:planId/update" element={<UpdateScreen />} />
           <Route path="/plans/:planId/drop" element={<DropScreen />} />
           <Route path="/wall" element={<Wall />} />
+          <Route path="/review" element={<Review />} />
           <Route path="/letter" element={<Letter />} />
           <Route path="/lock-in" element={<LockIn />} />
           <Route path="/friends" element={<Friends />} />

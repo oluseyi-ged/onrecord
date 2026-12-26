@@ -10,7 +10,7 @@ import {
   type Firestore,
   type WriteBatch,
 } from 'firebase/firestore'
-import { STATUS_EVENTS, type EventType, type Plan, type PlanInput } from '../plan'
+import { STATUS_EVENTS, type EventType, type Plan, type PlanEvent, type PlanInput } from '../plan'
 import { withdrawAsk } from './asks'
 import { dismissWitness, witnessRef } from './witness'
 
@@ -179,6 +179,15 @@ export async function loadPlan(db: Firestore, uid: string, id: string): Promise<
 export async function loadPlans(db: Firestore, uid: string): Promise<Plan[]> {
   const snap = await getDocs(collection(db, 'users', uid, 'plans'))
   return snap.docs.map((d) => toPlan(d.id, d.data()))
+}
+
+/** Your plans with every line of their history, for the year in review. */
+export async function loadStory(db: Firestore, uid: string) {
+  const plans = await loadPlans(db, uid)
+  const histories = await Promise.all(plans.map(async (plan) =>
+    (await getDocs(collection(db, 'users', uid, 'plans', plan.id, 'events'))).docs.map((d) =>
+      ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id, planId: plan.id }) as PlanEvent)))
+  return { plans, events: histories.flat() }
 }
 
 /** Groups the person is still in, out of the ones listed. */
