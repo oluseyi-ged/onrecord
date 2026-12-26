@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore'
 import { expect, test } from 'vitest'
-import { countdown, fill, isLocked, liveliness, openWeeks, progressText, weeksSoFar, YEAR_LOCK } from './plan'
+import { countdown, fill, isLocked, liveliness, openWeeks, progressText, weeksSoFar, YEAR_LOCK, rollCall } from './plan'
 
 const at = (iso: string) => Date.parse(iso)
 const plan = (createdAt: string, replaces: string | null = null) => ({
@@ -48,4 +48,14 @@ test('only the last two weeks can be ticked, from 4 January', () => {
   expect(ids('2027-01-03T12:00:00Z')).toEqual([])
   expect(ids('2027-01-05T12:00:00Z')).toEqual(['week-2027-01-04'])
   expect(ids('2027-01-20T12:00:00Z')).toEqual(['week-2027-01-11', 'week-2027-01-18'])
+})
+
+test('the roll call opens at 9:00 Lagos on a month’s last day and stays five days', () => {
+  const at = (iso: string) => rollCall(Date.parse(iso))
+  expect(at('2027-01-31T07:59:00Z')).toBeNull()
+  expect(at('2027-01-31T08:00:00Z')).toMatchObject({ month: '2027-01', open: true })
+  expect(at('2027-02-05T07:59:00Z')).toMatchObject({ month: '2027-01', open: true })
+  expect(at('2027-02-05T08:00:00Z')).toMatchObject({ month: '2027-01', open: false })
+  expect(at('2027-02-28T09:00:00Z')).toMatchObject({ month: '2027-02', open: true })
+  expect(at('2028-01-01T00:00:00Z')).toMatchObject({ month: '2027-12', open: true })
 })

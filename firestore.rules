@@ -256,6 +256,45 @@ service cloud.firestore {
                       || (p.type == 'simple' && p.current in [0, 25, 50, 80])));
       }
 
+      // One friend who confirms the plan is done ('one'), and their "let's talk first" ('talk').
+      // Read through the collection group rules below.
+      match /witness/{docId} {
+        allow create: if signedIn() && isActive()
+          && request.resource.data.ownerId == uid
+          && request.resource.data.at == request.time
+          && (docId == 'one' ? asksWitness() : docId == 'talk' && asksToTalk());
+        function asksWitness() {
+          let d = request.resource.data;
+          return isMe(uid)
+            && d.keys().hasOnly(['ownerId', 'witnessId', 'witnessName', 'gid', 'answer', 'confirmed', 'at'])
+            && d.witnessId != uid
+            && d.witnessName == get(memberPath(d.gid, d.witnessId)).data.name
+            && d.answer == null && d.confirmed == null
+            && get(copyPath(d.gid, uid, planId)).data.private == false
+            && get(planPath(uid, planId)).data.status == 'active';
+        }
+        function asksToTalk() {
+          let one = get(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/witness/one).data;
+          return request.resource.data.keys().hasOnly(['ownerId', 'witnessId', 'at'])
+            && request.resource.data.witnessId == request.auth.uid
+            && one.witnessId == request.auth.uid && one.answer == 'yes'
+            && get(planPath(uid, planId)).data.status == 'done';
+        }
+        // The witness answers once, then confirms once the plan is done.
+        allow update: if signedIn() && isActive() && docId == 'one'
+          && resource.data.witnessId == request.auth.uid
+          && isMember(resource.data.gid)
+          && ((onlyChanges(['answer']) && resource.data.answer == null
+                && request.resource.data.answer in ['yes', 'no'])
+              || (onlyChanges(['confirmed']) && resource.data.answer == 'yes'
+                && request.resource.data.confirmed == 'yes'
+                && get(planPath(uid, planId)).data.status == 'done'));
+        // Once the plan is done the owner can't drop the witness to stop it waiting.
+        allow delete: if (isDeleting() && (uid == request.auth.uid || resource.data.witnessId == request.auth.uid))
+          || (isMe(uid) && docId == 'one'
+              && (!exists(planPath(uid, planId)) || get(planPath(uid, planId)).data.status == 'active'));
+      }
+
       // A friend's nudge on a quiet plan, one per friend. What it shows is worked out when read.
       match /knocks/{knockerId} {
         allow create, update: if isMe(knockerId) && knockerId != uid && isActive()
@@ -457,6 +496,20 @@ service cloud.firestore {
     match /{path=**}/requests/{requestId} {
       allow list: if signedIn() && resource.data.uid == request.auth.uid;
       allow list: if isDeleting() && resource.data.byId == request.auth.uid;
+    }
+    // Your witnesses, the plans you witness, and witnesses within a group you're in.
+    match /{path=**}/witness/{docId} {
+      allow list: if signedIn()
+        && (resource.data.ownerId == request.auth.uid || resource.data.witnessId == request.auth.uid);
+      allow list: if isMember(resource.data.gid);
+    }
+    match /{path=**}/answers/{answerId} {
+      allow list: if isDeleting() && resource.data.ownerId == request.auth.uid;
+    }
+    match /{path=**}/together/{planId} {
+      // Two rules, so each query can be proven by itself.
+      allow list: if isDeleting() && request.auth.uid in resource.data.inIds;
+      allow list: if isDeleting() && resource.data.createdBy == request.auth.uid;
     }
     // Knocks on your plans, and the ones you made.
     match /{path=**}/knocks/{knockId} {
@@ -798,6 +851,128 @@ service cloud.firestore {
         && request.resource.data.nameB == get(groupPath(request.resource.data.gidB)).data.name;
       allow delete: if signedIn() && resource != null
         && (isAdmin(resource.data.gidA) || (resource.data.gidB != null && isAdmin(resource.data.gidB)));
+    }
+
+    // One plan a whole group can get in on. Every change adds one line to its history.
+    match /groups/{gid}/together/{planId} {
+      function historyPath(eventId) {
+        return /databases/$(database)/documents/groups/$(gid)/together/$(planId)/events/$(eventId);
+      }
+      // Proposers can take it back only as long as any other new plan could be deleted.
+      function unlocked(plan) { return request.time < yearLock() || request.time < plan.createdAt + duration.value(24, 'h'); }
+      function onlyMember() { return isAdmin(gid) && get(groupPath(gid)).data.memberCount == 1; }
+
+      allow read: if isMember(gid);
+
+      allow create: if signedIn() && isActive() && isMember(gid)
+        && proposed(request.resource.data)
+        && existsAfter(historyPath('proposed'));
+      function proposed(p) {
+        return p.keys().hasOnly(['title', 'target', 'unit', 'finishBy', 'current', 'done', 'inIds', 'createdBy',
+                 'createdAt', 'lastUpdateAt', 'lastEventId'])
+          && validText(p.title, 60) && p.title.size() >= 2
+          && (p.target == null ? p.unit == null
+                : p.target is number && p.target > 0 && p.target <= 1000000000
+                  && p.unit is string && p.unit.size() <= 20)
+          && p.finishBy is string && p.finishBy.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && p.current == 0 && p.done == false
+          && p.inIds == [request.auth.uid] && p.createdBy == request.auth.uid
+          && p.createdAt == request.time && p.lastUpdateAt == request.time && p.lastEventId == 'proposed';
+      }
+
+      allow update: if signedIn() && isActive() && isMember(gid) && moves();
+      function moves() {
+        let eventId = request.resource.data.lastEventId;
+        let type = getAfter(historyPath(eventId)).data.type;
+        return eventId != resource.data.lastEventId && !exists(historyPath(eventId))
+          && (type == 'joined' ? joins() : type == 'left' ? leaves() : isIn() && !resource.data.done
+              && (type == 'progress' ? progresses()
+                  : type == 'note' ? onlyChanges(['lastUpdateAt', 'lastEventId'])
+                      && request.resource.data.lastUpdateAt == request.time
+                  : type == 'done' && onlyChanges(['done', 'lastUpdateAt', 'lastEventId'])
+                      && request.resource.data.done == true
+                      && request.resource.data.lastUpdateAt == request.time));
+      }
+      function isIn() { return request.auth.uid in resource.data.inIds; }
+      function joins() {
+        return onlyChanges(['inIds', 'lastEventId']) && !isIn()
+          && request.resource.data.inIds == resource.data.inIds.concat([request.auth.uid]);
+      }
+      function leaves() {
+        return onlyChanges(['inIds', 'lastEventId']) && isIn()
+          && request.resource.data.inIds == resource.data.inIds.removeAll([request.auth.uid]);
+      }
+      function progresses() {
+        return onlyChanges(['current', 'lastUpdateAt', 'lastEventId']) && resource.data.target != null
+          && request.resource.data.current is number
+          && request.resource.data.current >= 0 && request.resource.data.current <= 1000000000
+          && request.resource.data.lastUpdateAt == request.time;
+      }
+
+      // Deleting an account takes you off it, wherever it is.
+      allow update: if isDeleting()
+        && onlyChanges(['inIds', 'createdBy'])
+        && request.resource.data.inIds == resource.data.inIds.removeAll([request.auth.uid])
+        && (request.resource.data.createdBy == resource.data.createdBy
+            || (resource.data.createdBy == request.auth.uid && request.resource.data.createdBy == null));
+
+      allow delete: if signedIn()
+        && ((resource.data.createdBy == request.auth.uid && isMember(gid) && unlocked(resource.data))
+            || onlyMember());
+
+      match /events/{eventId} {
+        allow read: if isMember(gid);
+        allow create: if signedIn() && isActive() && isMember(gid)
+          && !exists(historyPath(eventId))
+          && getAfter(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data.lastEventId == eventId
+          && line(request.resource.data);
+        function line(e) {
+          let base = ['type', 'ownerId', 'name', 'at'];
+          return e.ownerId == request.auth.uid
+            && e.name == get(userPath(request.auth.uid)).data.name
+            && e.at == request.time
+            && (e.type == 'proposed'
+                  ? eventId == 'proposed' && e.keys().hasOnly(base)
+                    && !exists(/databases/$(database)/documents/groups/$(gid)/together/$(planId))
+                : e.type == 'progress' ? e.keys().hasOnly(base.concat(['current', 'note']))
+                    && e.current == getAfter(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data.current
+                    && (!('note' in e) || validNote(e.note))
+                : e.type == 'note' ? e.keys().hasOnly(base.concat(['note'])) && validNote(e.note)
+                : e.type == 'left' ? e.keys().hasOnly(base.concat(['reason']))
+                    && validNote(e.reason) && e.reason.size() >= 3
+                : e.type in ['joined', 'done'] && e.keys().hasOnly(base));
+        }
+        allow delete: if signedIn()
+          && ((isDeleting() && resource.data.ownerId == request.auth.uid)
+              || onlyMember()
+              || (!existsAfter(/databases/$(database)/documents/groups/$(gid)/together/$(planId))
+                  && get(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data.createdBy
+                       == request.auth.uid
+                  && unlocked(get(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data)));
+      }
+    }
+
+    // "How far?" once a month, one answer each. The month is the id, like 2027-01.
+    match /groups/{gid}/rollcalls/{month}/answers/{uid} {
+      function rollOpens(month) { return timestamp.date(int(month.split('-')[1]) == 12 ? int(month.split('-')[0]) + 1 : int(month.split('-')[0]), int(month.split('-')[1]) % 12 + 1, 1) - duration.value(16, 'h'); }
+      function rollStays() { return duration.value(5, 'd'); }
+      // Others' answers are yours to read once you've answered, or once it has closed.
+      function mayRead() {
+        return isMember(gid)
+          && (request.time >= rollOpens(month) + rollStays()
+              || exists(/databases/$(database)/documents/groups/$(gid)/rollcalls/$(month)/answers/$(request.auth.uid)));
+      }
+      allow get: if (isMe(uid) && isMember(gid)) || mayRead();
+      allow list: if mayRead();
+      allow create: if isMe(uid) && isActive() && isMember(gid)
+        && month.matches('^20(2[7-9]|[3-9][0-9])-(0[1-9]|1[0-2])$')
+        && request.time >= rollOpens(month) && request.time < rollOpens(month) + rollStays()
+        && request.resource.data.keys().hasOnly(['ownerId', 'name', 'text', 'at'])
+        && request.resource.data.ownerId == uid
+        && request.resource.data.name == get(userPath(uid)).data.name
+        && validText(request.resource.data.text, 140)
+        && request.resource.data.at == request.time;
+      allow delete: if isMe(uid) && isDeleting();
     }
 
     // Anyone holding the exact code can read a live invitation. Listing is denied.

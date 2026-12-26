@@ -120,6 +120,18 @@ export function lastSeenText(lastUpdate: number, now: number): string {
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`
 }
 
+/** A roll call opens at 9:00 Lagos on a month's last day and stays open five days. */
+export function rollCall(now: number): { month: string; closes: number; open: boolean } | null {
+  const date = new Date(now)
+  // Day 0 of the next month is the last day of this one.
+  const opens = (back: number) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1 - back, 0, 8)
+  const latest = now >= opens(0) ? opens(0) : opens(1)
+  const month = new Date(latest).toISOString().slice(0, 7)
+  if (month < '2027-01') return null
+  const closes = latest + 5 * DAY
+  return { month, closes, open: now < closes }
+}
+
 export function countdown(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000))
   const two = (n: number) => String(n).padStart(2, '0')

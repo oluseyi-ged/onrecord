@@ -41,11 +41,19 @@ export async function eraseAccountData(db: Firestore, uid: string) {
     else await updateDoc(user, { groupIds: arrayRemove(gid) })
   }
   // Across every path, so groups left or removed from long ago are included.
-  for (const name of ['events', 'plans', 'cheers', 'asks', 'knocks'])
+  for (const name of ['events', 'plans', 'cheers', 'asks', 'knocks', 'witness', 'answers'])
     await deleteAll(db, await found(query(collectionGroup(db, name), where('ownerId', '==', uid))))
   await deleteAll(db, await found(query(collectionGroup(db, 'asks'), where('friendId', '==', uid))))
   await deleteAll(db, await found(query(collectionGroup(db, 'cheers'), where('entryOwnerId', '==', uid))))
   await deleteAll(db, await found(query(collectionGroup(db, 'knocks'), where('knockerId', '==', uid))))
+  await deleteAll(db, await found(query(collectionGroup(db, 'witness'), where('witnessId', '==', uid))))
+  // Off every group plan. The plan itself belongs to the group.
+  for (const q of [where('inIds', 'array-contains', uid), where('createdBy', '==', uid)])
+    for (const plan of (await getDocsFromServer(query(collectionGroup(db, 'together'), q))).docs)
+      await updateDoc(plan.ref, {
+        inIds: arrayRemove(uid),
+        ...(plan.data().createdBy === uid && { createdBy: null }),
+      })
   // Requests to join a group, and suggestions they made about others.
   for (const side of ['uid', 'byId'])
     await deleteAll(db, await found(query(collectionGroup(db, 'requests'), where(side, '==', uid))))

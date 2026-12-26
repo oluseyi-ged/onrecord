@@ -210,8 +210,12 @@ export async function removeMember(db: Firestore, gid: string, uid: string) {
   await batch.commit()
 }
 
-/** Requests to join and goals shared with other groups. */
+/** Requests to join, goals shared with other groups, and group plans with their history. */
 async function closeOutside(db: Firestore, gid: string) {
+  for (const plan of (await getDocs(collection(db, 'groups', gid, 'together'))).docs) {
+    for (const event of (await getDocs(collection(plan.ref, 'events'))).docs) await deleteDoc(event.ref)
+    await deleteDoc(plan.ref)
+  }
   const found = await Promise.all([
     getDocs(collection(db, 'groups', gid, 'requests')),
     getDocs(query(collection(db, 'goals'), where('gidA', '==', gid))),
