@@ -36,6 +36,7 @@ export interface Group {
   adminId: string
   memberCount: number
   inviteEpoch: number
+  window?: string | null
 }
 
 export interface Member {
@@ -175,7 +176,8 @@ export async function loadInvite(db: Firestore, code: string): Promise<Invite | 
 export const isMember = async (db: Firestore, gid: string, uid: string) =>
   (await getDoc(memberRef(db, gid, uid))).exists()
 
-export async function joinGroup(db: Firestore, person: Person, invite: Invite) {
+/** By invite link, or with no code once an admin has approved a request, which the join uses up. */
+export async function joinGroup(db: Firestore, person: Person, invite: Invite | { gid: string; code: null }) {
   // A plan can still list this group from before you were removed.
   await unlistGroup(db, person.uid, invite.gid)
   const batch = writeBatch(db)
@@ -183,6 +185,7 @@ export async function joinGroup(db: Firestore, person: Person, invite: Invite) {
   batch.update(groupRef(db, invite.gid), { memberCount: increment(1) })
   batch.update(userRef(db, person.uid), { groupIds: arrayUnion(invite.gid) })
   membershipEntry(db, batch, invite.gid, 'joined', person.uid, person.name)
+  if (invite.code === null) batch.delete(doc(db, 'groups', invite.gid, 'requests', person.uid))
   await batch.commit()
 }
 
@@ -216,6 +219,11 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string, erasin
   // Read while still a member. Account deletion finds these itself.
   const asks = erasing ? [] : (await getDocs(query(collection(db, 'groups', gid, 'asks'), where('ownerId', '==', uid)))).docs
   if (group.memberCount === 1) {
+    // Its window and shared goals close with it.
+    if (group.window) batch.delete(doc(db, 'windows', group.window))
+    for (const side of ['gidA', 'gidB'])
+      for (const goal of (await getDocs(query(collection(db, 'goals'), where(side, '==', gid)))).docs)
+        batch.delete(goal.ref)
     batch.delete(groupRef(db, group.id))
     batch.set(doc(db, 'deletedGroups', group.id), { at: serverTimestamp() })
   } else {
