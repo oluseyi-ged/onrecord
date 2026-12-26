@@ -1,27 +1,15 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { loadMyGroups, type Group } from '../data/groups'
-import { db } from '../firebase'
+import { countdown, fill, lastSeenText, liveliness, PLAN_LIMITS, progressText, YEAR_LOCK } from '../plan'
 import { useMe } from '../session'
-import { ErrorText, errorMessage } from '../ui'
-import { LIMITS } from '../validate'
+import { ErrorText } from '../ui'
+import { useNow } from './useNow'
+import { usePlans } from './usePlans'
 
 export function Home() {
-  const { person, profile } = useMe()
-  const [groups, setGroups] = useState<Group[]>()
-  const [error, setError] = useState<string | null>(null)
-  const ids = profile.groupIds.join()
-
-  useEffect(() => {
-    let current = true
-    loadMyGroups(db, person.uid, ids ? ids.split(',') : []).then(
-      (loaded) => current && setGroups(loaded),
-      (e: unknown) => current && setError(errorMessage(e)),
-    )
-    return () => {
-      current = false
-    }
-  }, [person.uid, ids])
+  const { person } = useMe()
+  const { plans, error } = usePlans(person.uid)
+  const now = useNow(1000)
+  const active = plans?.filter((p) => p.status === 'active').length ?? 0
 
   return (
     <main className="screen">
@@ -32,29 +20,49 @@ export function Home() {
         </Link>
       </header>
       <div className="rows">
+        {now < YEAR_LOCK && !!plans?.length && (
+          <Link className="lock-strip" to="/lock-in">
+            <span>Locks in</span>
+            <span className="clock">{countdown(YEAR_LOCK - now)}</span>
+          </Link>
+        )}
         {error && <div className="row"><ErrorText>{error}</ErrorText></div>}
-        {!groups && !error && <p className="row" role="status">Loading…</p>}
-        {groups?.length === 0 && (
+        {!plans && !error && <p className="row" role="status">Loading…</p>}
+        {plans?.length === 0 && (
           <div className="empty">
-            <p>Plans are easier with friends.</p>
+            <p>Nothing on record yet. What’s one thing you want from 2027?</p>
           </div>
         )}
-        {groups?.map((group) => (
-          <Link key={group.id} className="row row-link" to={`/g/${group.id}`}>
-            <span className="row-title">{group.name}</span>
-            <span className="row-meta">
-              {group.memberCount === 1 ? 'Just you' : `${group.memberCount} people`}
-            </span>
-          </Link>
-        ))}
+        {plans?.map((plan) => {
+          const updated = plan.lastUpdateAt.toMillis()
+          const tier = liveliness(updated, now)
+          return (
+            <Link key={plan.id} className={`plan-row tier-${tier}`} to={`/plans/${plan.id}`}>
+              <span className="fill" style={{ width: `${fill(plan, now)}%` }} aria-hidden="true" />
+              <span className="plan-title">{plan.title}</span>
+              <span className="plan-meta">
+                <span>
+                  {progressText(plan, now)}
+                  {plan.private && ', private'}
+                </span>
+                <span>{lastSeenText(updated, now)}</span>
+              </span>
+            </Link>
+          )
+        })}
       </div>
-      {profile.groupIds.length < LIMITS.groupsPerPerson && (
-        <nav className="bar bar-end">
-          <Link className="btn" to="/groups/new">
-            Create a group
+      <nav className="bar">
+        <Link className="link" to="/friends">
+          Friends
+        </Link>
+        {active < PLAN_LIMITS.active ? (
+          <Link className="btn" to="/plans/new">
+            Add a plan
           </Link>
-        </nav>
-      )}
+        ) : (
+          <span className="plan-meta">{PLAN_LIMITS.active} active plans, the most</span>
+        )}
+      </nav>
     </main>
   )
 }

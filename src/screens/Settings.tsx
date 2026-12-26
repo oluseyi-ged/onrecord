@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { renameSelf } from '../data/groups'
 import { auth, db } from '../firebase'
+import { PRIVACY_NOTE } from '../plan'
 import { useMe } from '../session'
 import { ErrorText, Field, useAction } from '../ui'
 import { displayNameError, LIMITS } from '../validate'
@@ -37,6 +38,7 @@ export function Settings() {
           <ErrorText>{error}</ErrorText>
           <button className="btn" disabled={busy}>{saved ? 'Saved' : 'Save name'}</button>
         </form>
+        <p className="row">{PRIVACY_NOTE}</p>
         <div className="row">
           <button type="button" className="link" onClick={() => void signOut(auth)}>
             Sign out

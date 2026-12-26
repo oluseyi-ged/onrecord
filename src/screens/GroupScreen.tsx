@@ -45,8 +45,8 @@ export function GroupScreen() {
         </ul>
       </div>
       <nav className="bar">
-        <Link className="link" to="/">
-          Your 2027
+        <Link className="link" to="/friends">
+          Friends
         </Link>
         <Link className="link" to={`/g/${gid}/settings`}>
           Group settings

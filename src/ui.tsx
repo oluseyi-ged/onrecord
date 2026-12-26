@@ -67,3 +67,33 @@ export const Loading = () => (
     <p role="status">Loading…</p>
   </main>
 )
+
+/** A second tap before anything that can't be taken back with one. */
+export function Confirm({ label, question, action, onConfirm }: {
+  label: ReactNode
+  question: string
+  action: string
+  onConfirm: () => Promise<unknown>
+}) {
+  const [asking, setAsking] = useState(false)
+  const { busy, error, run } = useAction()
+  if (!asking)
+    return (
+      <button type="button" className="link" onClick={() => setAsking(true)}>
+        {label}
+      </button>
+    )
+  return (
+    <div className="stack confirm">
+      <p>{question}</p>
+      <ErrorText>{error}</ErrorText>
+      <button type="button" className="btn" disabled={busy}
+        onClick={() => void run(async () => { await onConfirm(); setAsking(false) })}>
+        {action}
+      </button>
+      <button type="button" className="link" onClick={() => setAsking(false)}>
+        Cancel
+      </button>
+    </div>
+  )
+}

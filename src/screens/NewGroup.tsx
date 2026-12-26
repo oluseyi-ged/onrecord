@@ -28,8 +28,8 @@ export function NewGroup() {
 
   return (
     <main className="screen pad">
-      <Link className="link back" to="/">
-        Your 2027
+      <Link className="link back" to="/friends">
+        Friends
       </Link>
       <h1 className="display">Name your group</h1>
       {full && !busy ? (

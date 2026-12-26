@@ -1,10 +1,14 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router'
 import { GroupScreen } from './screens/GroupScreen'
 import { GroupSettings } from './screens/GroupSettings'
+import { Friends } from './screens/Friends'
 import { Home } from './screens/Home'
 import { Join } from './screens/Join'
 import { NameStep } from './screens/NameStep'
+import { LockIn } from './screens/LockIn'
 import { NewGroup } from './screens/NewGroup'
+import { PlanForm } from './screens/PlanForm'
+import { PlanScreen } from './screens/PlanScreen'
 import { Settings } from './screens/Settings'
 import { SignIn } from './screens/SignIn'
 import { useSession } from './session'
@@ -27,6 +31,11 @@ export function App() {
         <Route path="/join/:code" element={<Join />} />
         <Route element={<SignedIn />}>
           <Route path="/" element={<Home />} />
+          <Route path="/plans/new" element={<PlanForm />} />
+          <Route path="/plans/:planId" element={<PlanScreen />} />
+          <Route path="/plans/:planId/edit" element={<PlanForm />} />
+          <Route path="/lock-in" element={<LockIn />} />
+          <Route path="/friends" element={<Friends />} />
           <Route path="/groups/new" element={<NewGroup />} />
           <Route path="/g/:gid" element={<GroupScreen />} />
           <Route path="/g/:gid/settings" element={<GroupSettings />} />
