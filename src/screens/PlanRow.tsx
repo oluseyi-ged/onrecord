@@ -5,8 +5,8 @@ const month = new Intl.DateTimeFormat('en-GB', { month: 'long' })
 export const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
 
 /** A plan as it appears in a list, yours or a friend's. */
-export function PlanRow({ plan, now, to, was, focus }: {
-  plan: Plan; now: number; to?: string; was?: string; focus?: boolean
+export function PlanRow({ plan, now, to, was, focus, knocked }: {
+  plan: Plan; now: number; to?: string; was?: string; focus?: boolean; knocked?: string
 }) {
   // A friend's private plan arrives with nothing but its status.
   const hidden = plan.private && plan.title === undefined
@@ -38,17 +38,26 @@ export function PlanRow({ plan, now, to, was, focus }: {
           <span className="plan-title">{title}</span>
           {said && <span className="quote">{said}</span>}
           <span className="plan-meta">
-            <span>
-              {plan.status === 'done' ? 'Done' : hidden ? 'Active' : progressText(plan, now)}
-              {!hidden && plan.private && ', private'}
-              {plan.needsHelp && active && ', asked for help'}
-            </span>
-            <span>
-              {!active ? day.format(changedOn)
-                : hidden ? `Since ${day.format(changedOn)}`
-                : was ? `Changed in ${month.format(plan.createdAt.toDate())}`
-                : lastSeenText(updated, now)}
-            </span>
+            {knocked ? (
+              <>
+                <span>{lastSeenText(updated, now)}</span>
+                <span>{knocked}</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {plan.status === 'done' ? 'Done' : hidden ? 'Active' : progressText(plan, now)}
+                  {!hidden && plan.private && ', private'}
+                  {plan.needsHelp && active && ', asked for help'}
+                </span>
+                <span>
+                  {!active ? day.format(changedOn)
+                    : hidden ? `Since ${day.format(changedOn)}`
+                    : was ? `Changed in ${month.format(plan.createdAt.toDate())}`
+                    : lastSeenText(updated, now)}
+                </span>
+              </>
+            )}
           </span>
         </>
       )}

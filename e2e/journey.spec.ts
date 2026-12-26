@@ -11,6 +11,27 @@ async function createAccount(page: Page, name: string) {
   await page.getByRole('button', { name: 'Continue' }).click()
 }
 
+/** Moves a plan's last update into the past, in the emulator only, so it has gone quiet. */
+async function quietSince(title: string, days: number) {
+  const root = 'http://127.0.0.1:8080/v1/projects/demo-onrecord/databases/(default)/documents'
+  const headers = { Authorization: 'Bearer owner' }
+  const found = await fetch(`${root}:runQuery`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ structuredQuery: {
+      from: [{ collectionId: 'plans', allDescendants: true }],
+      where: { fieldFilter: { field: { fieldPath: 'title' }, op: 'EQUAL', value: { stringValue: title } } },
+    } }),
+  })
+  const then = new Date(Date.now() - days * 86_400_000 - 3_600_000).toISOString()
+  for (const { document } of (await found.json()) as { document: { name: string } }[])
+    await fetch(`http://127.0.0.1:8080/v1/${document.name}?updateMask.fieldPaths=lastUpdateAt`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ fields: { lastUpdateAt: { timestampValue: then } } }),
+    })
+}
+
 /** Looks through everything the browser has stored for some words. */
 async function holdsOnDevice(words: string) {
   for (const { name } of await indexedDB.databases()) {
@@ -137,6 +158,16 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ada.getByRole('button', { name: 'Seal my guess' }).click()
   await expect(ada.getByText('Your guess about their year is sealed.')).toBeVisible()
   await expect.poll(() => ada.evaluate(holdsOnDevice, 'You will move house.')).toBe(false)
+
+  // Three weeks pass for one of Ben's plans: Ada knocks, and Ben hears of it.
+  await quietSince('Run a 12k', 30)
+  await ada.getByRole('button', { name: 'Latest' }).click()
+  await expect(ada.getByText('Ben has gone quiet')).toBeVisible()
+  await ada.getByRole('button', { name: 'Knock knock' }).click()
+  await expect(ada.getByRole('button', { name: 'Knocked' })).toBeDisabled()
+  await ben.goto('/')
+  await expect(ben.getByText('Ada knocked')).toBeVisible()
+  await expect(ben.getByText('Quiet for 30 days')).toBeVisible()
 
   // Done, and a fresh plan shows the other ways in.
   await ben.goto('/plans/new')

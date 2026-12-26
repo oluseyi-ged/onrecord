@@ -7,6 +7,7 @@ import { db } from '../firebase'
 import { fill, isLocked, progressText, saidThen, type Plan, type PlanEvent } from '../plan'
 import { useMe } from '../session'
 import { Confirm, ErrorText, errorMessage, Loading, useAction } from '../ui'
+import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanGate } from './PlanGate'
 import { day } from './PlanRow'
 import { useNow } from './useNow'
@@ -66,6 +67,8 @@ function One({ plan }: { plan: Plan }) {
   const [deleting, setDeleting] = useState(false)
   const [revived, setRevived] = useState(false)
   const said = saidThen(plan, now)
+  const { knocks } = useKnocks('ownerId', person.uid)
+  const knocked = isQuiet(plan, now) ? standing(knocks, plan, plan.id) : []
   const action = useAction()
   const locked = isLocked(plan, now)
   const active = plan.status === 'active'
@@ -102,6 +105,7 @@ function One({ plan }: { plan: Plan }) {
       <div className="history">
         <ErrorText>{error}</ErrorText>
         {said && <p className="said">{said}</p>}
+        {knocked.length > 0 && <p className="said">{knockedText(knocked)}.</p>}
         {events?.map((event) => (
           <div key={event.id} className="entry">
             <span className="entry-date">{short.format(event.at.toDate())}</span>

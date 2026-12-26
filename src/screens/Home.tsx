@@ -3,6 +3,7 @@ import { focusedPlan } from '../data/extras'
 import { countdown, PLAN_LIMITS, YEAR_LOCK, type Plan } from '../plan'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
+import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanRow } from './PlanRow'
 import { useNow } from './useNow'
 import { usePlans } from './usePlans'
@@ -10,7 +11,12 @@ import { usePlans } from './usePlans'
 export function Home() {
   const { person, profile } = useMe()
   const { plans, error } = usePlans(person.uid)
+  const { knocks } = useKnocks('ownerId', person.uid)
   const now = useNow(1000)
+  const knocked = (p: Plan) => {
+    const since = isQuiet(p, now) ? standing(knocks, p, p.id) : []
+    return since.length ? knockedText(since) : undefined
+  }
   const active = plans?.filter((p) => p.status === 'active').length ?? 0
   // A replaced plan shows as a struck line above the one that took its place.
   const focus = focusedPlan(profile.focus, now)
@@ -40,7 +46,7 @@ export function Home() {
           </div>
         )}
         {shown?.map((plan) => (
-          <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`} focus={focused(plan)}
+          <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`} focus={focused(plan)} knocked={knocked(plan)}
             was={plans?.find((p) => p.id === plan.replaces)?.title} />
         ))}
         {!!shown?.length && (

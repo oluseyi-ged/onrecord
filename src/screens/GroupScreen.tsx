@@ -11,6 +11,7 @@ import { AskBox, GuessBox, Incoming } from './Between'
 import { InvitePanel } from './InvitePanel'
 import { NotInGroup } from './NotInGroup'
 import { day, PlanRow } from './PlanRow'
+import { isQuiet, KnockButton, useKnocks } from './Knocking'
 import { GroupReach } from './Reaching'
 import { useFeed } from './useFeed'
 import { useGroup } from './useGroup'
@@ -101,6 +102,7 @@ export function GroupScreen() {
   const { group, members, error } = useGroup(gid)
   const feed = useFeed(gid, person.uid)
   const now = useNow()
+  const mineKnocks = useKnocks('knockerId', person.uid)
   const [inviting, setInviting] = useState(false)
   const wide = useWide()
   const [picked, setView] = useState<'latest' | 'plans'>()
@@ -159,6 +161,21 @@ export function GroupScreen() {
           feed.plans?.get(a.id)?.status === 'active' && a.by >= lagosDay(now) && a.answer !== 'no')} names={names} />
         {view === 'latest' ? (
           <ul className="feed">
+            {members.filter((m) => m.uid !== person.uid).map((member) => {
+              // One each, the longest quiet: never a tally of someone's quiet plans.
+              const quiet = plans
+                .filter((p) => p.ownerId === member.uid && !p.private && isQuiet(p, now))
+                .sort((a, b) => a.lastUpdateAt.toMillis() - b.lastUpdateAt.toMillis())[0]
+              return quiet && (
+                <li key={member.uid} className="row quiet-row">
+                  <span>
+                    <span className="row-meta">{member.name} has gone quiet</span>
+                    <span className="quiet-title">{quiet.title}</span>
+                  </span>
+                  <KnockButton gid={gid} plan={quiet} mine={mineKnocks.knocks} now={now} />
+                </li>
+              )
+            })}
             {feed.events.length === 0 && <li className="row">Nothing yet.</li>}
             {feed.events.map((event) => {
               const plan = event.planId ? feed.plans?.get(`${event.ownerId}_${event.planId}`) : undefined
@@ -196,6 +213,11 @@ export function GroupScreen() {
                           state={{ title: plan.title, type: plan.type, target: plan.target, unit: plan.unit }}>
                           Me too
                         </Link>
+                      )}
+                      {member.uid !== person.uid && !plan.private && isQuiet(plan, now) && (
+                        <div className="between">
+                          <KnockButton gid={gid} plan={plan} mine={mineKnocks.knocks} now={now} />
+                        </div>
                       )}
                       {member.uid === person.uid && !plan.private && plan.status === 'active' && !alone && (
                         <AskBox gid={gid} planId={plan.id.slice(person.uid.length + 1)} members={members}
