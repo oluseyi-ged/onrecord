@@ -8,19 +8,17 @@ import { ErrorText, Field, TextArea, useAction } from '../ui'
 import { PlanGate } from './PlanGate'
 import { day } from './PlanRow'
 import { useNow } from './useNow'
-import { usePlanWeeks } from './usePlanWeeks'
 
 function Update({ plan }: { plan: Plan }) {
   const { person } = useMe()
   const navigate = useNavigate()
   const now = useNow()
-  const ticked = usePlanWeeks(person.uid, plan.id)
   const [current, setCurrent] = useState(String(plan.current))
   const [week, setWeek] = useState('')
   const [note, setNote] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const { busy, error, run } = useAction()
-  const weeks = openWeeks(now).filter((w) => !ticked?.has(w.id))
+  const weeks = openWeeks(now).filter((w) => !plan.weeks?.includes(w.id))
 
   function submit(event: FormEvent) {
     event.preventDefault()

@@ -41,6 +41,8 @@ export interface Plan extends PlanInput {
   shared: boolean
   replaces: string | null
   replacedBy: string | null
+  /** Ids of the weeks ticked, carried through changes. */
+  weeks?: string[]
   needsHelp: boolean
   reason: string | null
   createdAt: Timestamp

@@ -71,7 +71,10 @@ service cloud.firestore {
         && validPlan(request.resource.data)
         && request.resource.data.ownerId == uid
         && request.resource.data.status == 'active'
-        && (request.resource.data.type != 'weekly' || request.resource.data.current == 0)
+        // Ticked weeks come along through every change, so none counts twice.
+        && request.resource.data.get('weeks', [])
+              == (request.resource.data.replaces == null ? [] : replacedPlan().get('weeks', []))
+        && countsTicks(request.resource.data)
         && request.resource.data.shared == (request.resource.data.groupIds.size() > 0
               || (request.resource.data.replaces != null && replacedPlan().shared))
         && request.resource.data.replacedBy == null
@@ -85,6 +88,9 @@ service cloud.firestore {
         && existsAfter(eventPath(uid, planId, 'created'))
         && (request.resource.data.replaces == null || replacesProperly())
         && newGroupOk(0) && newGroupOk(1) && newGroupOk(2);
+
+      // A weekly plan's count is the number of weeks ticked.
+      function countsTicks(p) { return p.type != 'weekly' || p.current == p.get('weeks', []).size(); }
 
       function replacedPlan() { return get(planPath(uid, request.resource.data.replaces)).data; }
 
@@ -128,8 +134,7 @@ service cloud.firestore {
           ? onlyChanges(['private', 'groupIds', 'shared'])
             && (resource.data.private || !request.resource.data.private)
           : onlyChanges(['title', 'why', 'type', 'target', 'unit', 'current', 'finishBy', 'private', 'groupIds', 'shared'])
-            && (request.resource.data.type != 'weekly'
-                  || request.resource.data.current == (resource.data.type == 'weekly' ? resource.data.current : 0));
+            && countsTicks(request.resource.data);
       }
 
       function isAction() {
@@ -170,13 +175,17 @@ service cloud.firestore {
       }
       // Progress, a note, or both. A weekly plan moves one tick at a time.
       function isUpdate(eventId, type) {
-        return onlyChanges(['current', 'needsHelp', 'lastUpdateAt', 'lastEventId'])
+        let ticked = resource.data.get('weeks', []);
+        return onlyChanges(['current', 'weeks', 'needsHelp', 'lastUpdateAt', 'lastEventId'])
           && resource.data.status == 'active'
           && request.resource.data.needsHelp == false
           && request.resource.data.lastUpdateAt == request.time
-          && (type == 'note' ? request.resource.data.current == resource.data.current
-              : resource.data.type != 'weekly'
-                || (request.resource.data.current == resource.data.current + 1 && openWeek(eventId)));
+          && (type == 'note' || resource.data.type != 'weekly'
+                ? request.resource.data.get('weeks', []) == ticked
+                  && (type != 'note' || request.resource.data.current == resource.data.current)
+                : !(eventId in ticked) && openWeek(eventId)
+                  && request.resource.data.weeks == ticked.concat([eventId])
+                  && countsTicks(request.resource.data));
       }
       // week-YYYY-MM-DD, a Monday in Lagos, open from then until the end of the next Wednesday.
       function openWeek(eventId) {
@@ -219,8 +228,10 @@ service cloud.firestore {
       function validPlan(p) {
         return p.keys().hasOnly(['ownerId', 'title', 'why', 'type', 'target', 'unit', 'current', 'finishBy',
             'status', 'private', 'groupIds', 'shared', 'replaces', 'replacedBy', 'needsHelp', 'reason',
-            'createdAt', 'lastUpdateAt', 'statusChangedAt', 'lastEventId'])
-          && p.keys().size() == 20
+            'createdAt', 'lastUpdateAt', 'statusChangedAt', 'lastEventId', 'weeks'])
+          // Plans made before weeks was added don't have it.
+          && p.keys().size() == ('weeks' in p ? 21 : 20)
+          && p.get('weeks', []) is list && p.get('weeks', []).size() <= 60
           && validText(p.title, 60) && p.title.size() >= 2
           && p.why is string && p.why.size() <= 200
           && p.finishBy is string && p.finishBy.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')

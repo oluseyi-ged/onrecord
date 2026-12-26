@@ -52,8 +52,12 @@ export const newPlanId = (db: Firestore, uid: string) => doc(collection(db, 'use
 
 function newPlan(uid: string, input: PlanInput, replaces: Plan | null = null): Writing {
   const at = serverTimestamp()
+  const next = fields(input)
+  const weeks = replaces?.weeks ?? []
   return {
-    ...fields(input),
+    ...next,
+    current: next.type === 'weekly' ? weeks.length : next.current,
+    weeks,
     ownerId: uid,
     status: 'active',
     shared: input.groupIds.length > 0 || (replaces?.shared ?? false),
@@ -126,11 +130,12 @@ export async function act(db: Firestore, uid: string, id: string, action: Action
   const now = serverTimestamp()
   if (action.type === 'update') {
     const note = action.note?.trim()
-    const current = action.week ? plan.current + 1 : (action.current ?? plan.current)
+    const weeks = action.week ? [...(plan.weeks ?? []), action.week] : undefined
+    const current = weeks?.length ?? action.current ?? plan.current
     const moved = current !== plan.current
     if (!moved && !note) throw new Error('nothing to add')
     await writeAction(db, batch, plan, action.week ?? eventId, moved ? 'progress' : 'note',
-      { current, needsHelp: false, lastUpdateAt: now }, note ? { note } : {}, moved ? { current } : {})
+      { current, ...(weeks && { weeks }), needsHelp: false, lastUpdateAt: now }, note ? { note } : {}, moved ? { current } : {})
   } else if (action.type === 'help') {
     await writeAction(db, batch, plan, eventId, 'help', { needsHelp: true })
   } else if (action.type === 'done') {
@@ -188,7 +193,7 @@ export async function updatePlan(db: Firestore, uid: string, id: string, input: 
   const groupIds = input.groupIds.filter((gid) => member.includes(gid))
   const next = { ...fields(input), groupIds, shared: before.shared || groupIds.length > 0 }
   // Ticks only move by ticking.
-  if (next.type === 'weekly' && before.type === 'weekly') next.current = before.current
+  if (next.type === 'weekly') next.current = before.weeks?.length ?? 0
   const { id: _id, ...stored } = before
   const after: Stored = { ...stored, ...next }
 

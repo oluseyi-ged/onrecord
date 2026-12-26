@@ -8,6 +8,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -319,6 +320,65 @@ describe('weekly ticks', () => {
     await assertFails(tick(tuesday))
     await assertFails(plans.act(ada, 'ada', id, { type: 'update', current: 5 }))
     expect((await read(`users/ada/plans/${id}`))?.current).toBe(1)
+  })
+})
+
+describe('weekly ticks across a change', () => {
+  beforeAll(() => load({ firstWeek: 'timestamp.date(2020, 1, 6)' }))
+  beforeEach(() => env.clearFirestore())
+
+  const thisWeek = () => {
+    const lagos = new Date(Date.now() + 3_600_000)
+    return `week-${new Date(lagos.getTime() - ((lagos.getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)}`
+  }
+  const weekly = input({ type: 'weekly', target: null, unit: null })
+  const tick = (db: Firestore, id: string) => plans.act(db, 'ada', id, { type: 'update', week: thisWeek() })
+
+  test('the count comes along and a ticked week stays ticked', async () => {
+    const { ada, gid, id } = await setup({ type: 'weekly' })
+    await tick(ada, id)
+    const next = await plans.changePlan(ada, 'ada', id, { ...weekly, title: 'Swim weekly', groupIds: [gid] })
+    expect((await read(`users/ada/plans/${next}`))?.current).toBe(1)
+    await assertFails(tick(ada, next))
+    // Through another kind of plan and back.
+    const other = await plans.changePlan(ada, 'ada', next, input({ groupIds: [gid] }))
+    const back = await plans.changePlan(ada, 'ada', other, { ...weekly, groupIds: [gid] })
+    expect((await read(`users/ada/plans/${back}`))?.current).toBe(1)
+    await assertFails(tick(ada, back))
+  })
+
+  test('a plan saved before ticks were listed still works', async () => {
+    const { ada, gid, id } = await setup({ type: 'weekly' })
+    await admin(async (db) => {
+      for (const path of [`users/ada/plans/${id}`, `groups/${gid}/plans/ada_${id}`])
+        await updateDoc(doc(db, path), { weeks: deleteField() })
+    })
+    await assertSucceeds(plans.act(ada, 'ada', id, { type: 'help' }))
+    await assertSucceeds(tick(ada, id))
+    await assertSucceeds(plans.changePlan(ada, 'ada', id, { ...weekly, groupIds: [gid] }))
+  })
+
+  test('a replacement cannot forget or invent ticks', async () => {
+    const { ada, id } = await setup({ type: 'weekly' })
+    await tick(ada, id)
+    await admin((db) => updateDoc(doc(db, 'users/ada/plans', id), { groupIds: [] }))
+    const old = (await read(`users/ada/plans/${id}`))!
+    const replace = (weeks: string[], current: number) => {
+      const batch = writeBatch(ada)
+      batch.update(doc(ada, 'users/ada/plans', id),
+        { status: 'changed', replacedBy: 'fresh', needsHelp: false, statusChangedAt: serverTimestamp(), lastEventId: 'c1' })
+      batch.set(doc(ada, 'users/ada/plans', id, 'events', 'c1'),
+        { type: 'changed', at: serverTimestamp(), ownerId: 'ada', replacedBy: 'fresh' })
+      batch.set(doc(ada, 'users/ada/plans/fresh'), {
+        ...old, weeks, current, replaces: id, createdAt: serverTimestamp(), lastUpdateAt: serverTimestamp(),
+        statusChangedAt: serverTimestamp(), lastEventId: 'created',
+      })
+      batch.set(doc(ada, 'users/ada/plans/fresh/events/created'), { type: 'created', at: serverTimestamp(), ownerId: 'ada' })
+      return batch.commit()
+    }
+    await assertFails(replace([], 0))
+    await assertFails(replace([thisWeek()], 40))
+    await assertSucceeds(replace([thisWeek()], 1))
   })
 })
 
