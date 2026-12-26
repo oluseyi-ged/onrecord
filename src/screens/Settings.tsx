@@ -1,0 +1,48 @@
+import { signOut } from 'firebase/auth'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import { renameSelf } from '../data/groups'
+import { auth, db } from '../firebase'
+import { useMe } from '../session'
+import { ErrorText, Field, useAction } from '../ui'
+import { displayNameError, LIMITS } from '../validate'
+
+export function Settings() {
+  const { person, profile } = useMe()
+  const [name, setName] = useState(profile.name)
+  const [saved, setSaved] = useState(false)
+  const { busy, error, run } = useAction()
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (displayNameError(name)) return
+    void run(async () => {
+      await renameSelf(db, person.uid, name.trim(), profile.groupIds)
+      setSaved(true)
+    })
+  }
+
+  return (
+    <main className="screen">
+      <header className="head">
+        <h1>Settings</h1>
+        <Link className="link" to="/">
+          Your 2027
+        </Link>
+      </header>
+      <div className="rows">
+        <form className="row stack" onSubmit={submit} noValidate>
+          <Field id="name" label="Your name" maxLength={LIMITS.displayName} value={name}
+            onChange={(e) => { setName(e.target.value); setSaved(false) }} error={displayNameError(name)} />
+          <ErrorText>{error}</ErrorText>
+          <button className="btn" disabled={busy}>{saved ? 'Saved' : 'Save name'}</button>
+        </form>
+        <div className="row">
+          <button type="button" className="link" onClick={() => void signOut(auth)}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    </main>
+  )
+}

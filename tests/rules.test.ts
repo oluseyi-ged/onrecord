@@ -48,8 +48,7 @@ const signUp = async (uid: string) => {
 const setup = async () => {
   const ada = await signUp('ada')
   const gid = await data.createGroup(ada, person('ada'), 'The usual four')
-  const group = (await data.loadGroup(ada, gid))!
-  const code = await data.createInvite(ada, person('ada'), group)
+  const { code } = await data.createInvite(ada, person('ada'), gid)
   return { ada, gid, code }
 }
 
@@ -166,8 +165,11 @@ describe('invitations', () => {
   test('outsiders cannot make invitations', async () => {
     const { gid } = await setup()
     const eve = await signUp('eve')
+    await assertFails(data.createInvite(eve, person('eve'), gid))
     await assertFails(
-      data.createInvite(eve, person('eve'), { id: gid, name: 'The usual four', adminId: 'ada', memberCount: 1, inviteEpoch: 0 }),
+      setDoc(doc(eve, 'invites', data.newInviteCode()), {
+        gid, groupName: 'The usual four', inviterId: 'eve', inviterName: 'eve', epoch: 0, createdAt: serverTimestamp(),
+      }),
     )
   })
 
@@ -244,7 +246,7 @@ describe('leaving and removing', () => {
   test('a member can leave', async () => {
     const { ada, gid, code } = await setup()
     const ben = await join('ben', code)
-    await data.leaveGroup(ben, 'ben', await groupOf(ben, gid))
+    await data.leaveGroup(ben, 'ben', gid)
     expect((await groupOf(ada, gid)).memberCount).toBe(1)
     await assertFails(getDoc(doc(ben, 'groups', gid)))
   })
@@ -253,7 +255,7 @@ describe('leaving and removing', () => {
     const { ada, gid, code } = await setup()
     const ben = await join('ben', code)
     await join('cy', code)
-    await data.leaveGroup(ada, 'ada', await groupOf(ada, gid))
+    await data.leaveGroup(ada, 'ada', gid)
     expect((await groupOf(ben, gid)).adminId).toBe('ben')
   })
 
@@ -269,7 +271,7 @@ describe('leaving and removing', () => {
 
   test('the last person leaving deletes the group', async () => {
     const { ada, gid, code } = await setup()
-    await data.leaveGroup(ada, 'ada', await groupOf(ada, gid))
+    await data.leaveGroup(ada, 'ada', gid)
     await admin(async (db) => expect((await getDoc(doc(db, 'groups', gid))).exists()).toBe(false))
     expect(await data.loadInvite(anon(), code)).toBeNull()
   })
@@ -279,5 +281,53 @@ describe('leaving and removing', () => {
     await data.renameSelf(ada, 'ada', 'Ada L', [gid])
     expect((await data.loadMembers(ada, gid))[0].name).toBe('Ada L')
     await assertFails(updateDoc(doc(ada, 'groups', gid, 'members', 'ada'), { name: 'Someone else' }))
+  })
+})
+
+describe('found in review', () => {
+  test('an old link cannot reach a group recreated under the same id', async () => {
+    const { ada, gid, code } = await setup()
+    await data.leaveGroup(ada, 'ada', gid)
+    const eve = await signUp('eve')
+    const batch = writeBatch(eve)
+    batch.set(doc(eve, 'groups', gid), {
+      name: 'Evil', adminId: 'eve', memberCount: 1, inviteEpoch: 0, lastRemoved: null, createdAt: serverTimestamp(),
+    })
+    batch.set(doc(eve, 'groups', gid, 'members', 'eve'), {
+      uid: 'eve', name: 'eve', photo: null, joinedAt: serverTimestamp(), letterSealed: false, inviteCode: null,
+    })
+    batch.update(doc(eve, 'users/eve'), { groupIds: arrayUnion(gid) })
+    await batch.commit()
+    const ben = await signUp('ben')
+    expect(await data.loadInvite(ben, code)).toBeNull()
+    await assertFails(data.joinGroup(ben, person('ben'), { code, gid, groupName: '', inviterName: '', epoch: 0 }))
+  })
+
+  test('only Google photos are accepted, and a changed picture does not lock anyone out', async () => {
+    const tracker = 'https://tracker.example/p.gif'
+    const google = 'https://lh3.googleusercontent.com/a/old'
+    const withPicture = (picture: string) =>
+      env.authenticatedContext('gia', { picture }).firestore() as unknown as Firestore
+    await assertFails(data.createProfile(withPicture(tracker), { uid: 'gia', name: 'gia', photo: tracker }))
+    await data.createProfile(withPicture(google), { uid: 'gia', name: 'gia', photo: google })
+    await assertSucceeds(
+      data.createGroup(withPicture(`${google}-new`), { uid: 'gia', name: 'gia', photo: google }, 'G'),
+    )
+  })
+
+  test('invisible names are refused', async () => {
+    for (const name of ['\u00a0', '\u200b', '\u200b\u200b'])
+      await assertFails(data.createProfile(as('ada'), { uid: 'ada', name, photo: null }))
+    await assertSucceeds(data.createProfile(as('ada'), { uid: 'ada', name: 'Àbíkẹ́ 🌱', photo: null }))
+  })
+
+  test('renaming and creating still work after being removed from a group', async () => {
+    const { ada, gid, code } = await setup()
+    const ben = await join('ben', code)
+    for (let i = 0; i < 4; i++) await data.createGroup(ben, person('ben'), `Group ${i}`)
+    await data.removeMember(ada, gid, 'ben')
+    const listed = (await getDoc(doc(ben, 'users/ben'))).data()!.groupIds
+    await assertSucceeds(data.renameSelf(ben, 'ben', 'Benny', listed))
+    await assertSucceeds(data.createGroup(ben, { ...person('ben'), name: 'Benny' }, 'Fifth'))
   })
 })

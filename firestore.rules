@@ -15,10 +15,13 @@ service cloud.firestore {
     function isActive() { return get(userPath(request.auth.uid)).data.deleting == false; }
 
     function validText(value, max) {
-      return value is string && value.size() <= max && value.matches('^\\S(.*\\S)?$');
+      // Needs something visible: no-break and zero-width spaces alone don't count.
+      return value is string && value.size() <= max && value.matches('^\\S(.*\\S)?$')
+        && value.matches('.*[\\p{L}\\p{N}\\p{P}\\p{S}].*');
     }
     function validPhoto(photo) {
-      return photo == null || photo == request.auth.token.get('picture', null);
+      return photo == null || (photo == request.auth.token.get('picture', null)
+        && photo.matches('^https://lh[0-9]+[.]googleusercontent[.]com/.{1,900}$'));
     }
     function onlyChanges(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
@@ -134,7 +137,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['uid', 'name', 'photo', 'joinedAt', 'letterSealed', 'inviteCode'])
           && request.resource.data.uid == uid
           && request.resource.data.name == getAfter(userPath(uid)).data.name
-          && validPhoto(request.resource.data.photo)
+          && request.resource.data.photo == getAfter(userPath(uid)).data.photo
           && request.resource.data.joinedAt == request.time
           && request.resource.data.letterSealed == false
           && gid in getAfter(userPath(uid)).data.groupIds
@@ -163,6 +166,7 @@ service cloud.firestore {
         let invite = get(invitePath(request.resource.data.inviteCode)).data;
         let group = get(groupPath(gid)).data;
         return invite.gid == gid
+          && invite.createdAt >= group.createdAt
           && invite.epoch == group.inviteEpoch
           && request.time < invite.createdAt + duration.value(14, 'd')
           && getAfter(groupPath(gid)).data.memberCount == group.memberCount + 1;
@@ -174,7 +178,8 @@ service cloud.firestore {
       allow get: if resource != null
         && request.time < resource.data.createdAt + duration.value(14, 'd')
         && exists(groupPath(resource.data.gid))
-        && get(groupPath(resource.data.gid)).data.inviteEpoch == resource.data.epoch;
+        && get(groupPath(resource.data.gid)).data.inviteEpoch == resource.data.epoch
+        && resource.data.createdAt >= get(groupPath(resource.data.gid)).data.createdAt;
 
       allow create: if signedIn() && isActive()
         && code.matches('^[A-Za-z0-9_-]{16,64}$')

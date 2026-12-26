@@ -64,7 +64,8 @@ export const createProfile = (db: Firestore, person: Person) =>
     createdAt: serverTimestamp(),
   })
 
-export async function renameSelf(db: Firestore, uid: string, name: string, groupIds: string[]) {
+export async function renameSelf(db: Firestore, uid: string, name: string, listed: string[]) {
+  const groupIds = (await loadMyGroups(db, uid, listed)).map((g) => g.id)
   const batch = writeBatch(db)
   batch.update(userRef(db, uid), { name })
   for (const gid of groupIds) batch.update(memberRef(db, gid, uid), { name })
@@ -130,7 +131,9 @@ const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 export const newInviteCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => CODE_ALPHABET[b % 64]).join('')
 
-export async function createInvite(db: Firestore, person: Person, group: Group): Promise<string> {
+export async function createInvite(db: Firestore, person: Person, gid: string) {
+  const group = await loadGroup(db, gid)
+  if (!group) throw new Error('group gone')
   const code = newInviteCode()
   await setDoc(doc(db, 'invites', code), {
     gid: group.id,
@@ -140,7 +143,7 @@ export async function createInvite(db: Firestore, person: Person, group: Group):
     epoch: group.inviteEpoch,
     createdAt: serverTimestamp(),
   })
-  return code
+  return { code, epoch: group.inviteEpoch }
 }
 
 /** null when the link is unknown, expired or switched off. The rules decide which. */
@@ -183,7 +186,9 @@ export async function removeMember(db: Firestore, gid: string, uid: string) {
   await batch.commit()
 }
 
-export async function leaveGroup(db: Firestore, uid: string, group: Group) {
+export async function leaveGroup(db: Firestore, uid: string, gid: string) {
+  const group = await loadGroup(db, gid)
+  if (!group) return
   const batch = writeBatch(db)
   batch.delete(memberRef(db, group.id, uid))
   batch.update(userRef(db, uid), { groupIds: arrayRemove(group.id) })
