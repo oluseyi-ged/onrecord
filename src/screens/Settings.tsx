@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { renameSelf } from '../data/groups'
 import { setHideSeal, showSealed } from '../data/letter'
 import { markDeleting } from '../data/account'
-import { auth, db, forgetDevice } from '../firebase'
+import { auth, db } from '../firebase'
 import { PRIVACY_NOTE } from '../plan'
 import { useMe } from '../session'
 import { ErrorText, Field, useAction } from '../ui'
@@ -59,7 +59,7 @@ export function Settings() {
         </div>
         <p className="row">{PRIVACY_NOTE}</p>
         <div className="row">
-          <button type="button" className="link" onClick={() => void signOut(auth).then(forgetDevice)}>
+          <button type="button" className="link" onClick={() => void signOut(auth)}>
             Sign out
           </button>
         </div>

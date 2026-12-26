@@ -31,15 +31,22 @@ function Draft({ onSealed }: { onSealed: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const timer = useRef<number>(undefined)
   const pending = useRef<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    loadDraft(vault, person.uid).then(setText, (e: unknown) => setError(errorMessage(e)))
+    loadDraft(vault, person.uid).then(
+      (saved) => {
+        setError(null)
+        setText(saved)
+      },
+      (e: unknown) => setError(errorMessage(e)),
+    )
     // Anything typed in the last second is saved on the way out.
     return () => {
       clearTimeout(timer.current)
       if (pending.current !== null) void saveDraft(vault, person.uid, pending.current)
     }
-  }, [person.uid])
+  }, [person.uid, attempt])
 
   function type(next: string) {
     setText(next)
@@ -68,6 +75,18 @@ function Draft({ onSealed }: { onSealed: () => void }) {
   }
 
   if (text === undefined && !error) return <Loading />
+  // Never an empty box over a draft that didn't load: saving from it would replace the letter.
+  if (text === undefined)
+    return (
+      <main className="screen pad sage">
+        <Link className="link back" to="/">Your 2027</Link>
+        <h1 className="display">Dear December me</h1>
+        <ErrorText>{error}</ErrorText>
+        <button type="button" className="btn" onClick={() => { setError(null); setAttempt(attempt + 1) }}>
+          Try again
+        </button>
+      </main>
+    )
   return (
     <main className="screen pad sage">
       <Link className="link back" to="/">
@@ -75,14 +94,14 @@ function Draft({ onSealed }: { onSealed: () => void }) {
       </Link>
       <h1 className="display">Dear December me</h1>
       <div className="stack">
-        <TextArea id="letter" label="Your letter" rows={12} maxLength={LETTER_LIMIT} value={text ?? ''}
+        <TextArea id="letter" label="Your letter" rows={12} maxLength={LETTER_LIMIT} value={text}
           onChange={(e) => type(e.target.value)} />
         <p className="hint" role="status">
-          {saved ? 'Saved to your account.' : 'Saving…'} {(text ?? '').length} of {LETTER_LIMIT}.
+          {saved ? 'Saved to your account.' : 'Saving…'} {text.length} of {LETTER_LIMIT}.
         </p>
         <p>{PRIVACY_NOTE}</p>
         <ErrorText>{error}</ErrorText>
-        {text?.trim() ? (
+        {text.trim() ? (
           <Confirm label="Seal it" action="Seal my letter"
             question="You won’t be able to read or change it until 31 December 2027." onConfirm={seal} />
         ) : (

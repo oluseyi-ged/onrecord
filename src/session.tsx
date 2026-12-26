@@ -2,7 +2,7 @@ import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
 import { doc } from 'firebase/firestore'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Person, Profile } from './data/groups'
-import { auth, db, watchDoc } from './firebase'
+import { auth, db, forgetDevice, watchDoc } from './firebase'
 import { errorMessage } from './ui'
 
 interface Session {
@@ -13,6 +13,7 @@ interface Session {
   error: string | null
 }
 
+const SIGNED_IN = 'onrecord-signed-in'
 const SessionContext = createContext<Session>({ user: undefined, profile: undefined, error: null })
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -22,7 +23,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     getRedirectResult(auth).catch((e: unknown) => setError(errorMessage(e)))
+    let here = false
     return onAuthStateChanged(auth, (next) => {
+      // Signed out here, in another tab, or deleted elsewhere: nothing stays on this device.
+      // The flag catches a sign-out that happened while the app was closed.
+      if (!next && (here || localStorage.getItem(SIGNED_IN))) {
+        localStorage.removeItem(SIGNED_IN)
+        void forgetDevice()
+        return
+      }
+      here = !!next
+      if (next) localStorage.setItem(SIGNED_IN, '1')
       setProfile(undefined)
       setUser(next)
     })

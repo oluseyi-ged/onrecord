@@ -47,9 +47,9 @@ if (emulated) {
 /** Removes what was kept on this device, then starts clean. */
 export async function forgetDevice() {
   await terminate(db)
-  // Refused while another tab has the app open; that tab still needs it.
+  // Other tabs see the sign-out too and start clean themselves.
   await clearIndexedDbPersistence(db).catch(() => {})
-  location.assign('/')
+  location.reload()
 }
 
 /** Like onSnapshot, but "it isn't there" is only believed from the server, never from an empty cache. */

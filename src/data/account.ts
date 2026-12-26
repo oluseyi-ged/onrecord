@@ -34,6 +34,8 @@ export async function eraseAccountData(db: Firestore, uid: string) {
   const user = doc(db, 'users', uid)
   const profile = await getDocFromServer(user)
   if (!profile.exists()) return
+  // The screen can get here before the server has heard. This waits until it has.
+  await markDeleting(db, uid)
   for (const gid of profile.data().groupIds as string[]) {
     if (await isMember(db, gid, uid)) await leaveGroup(db, uid, gid, true)
     else await updateDoc(user, { groupIds: arrayRemove(gid) })

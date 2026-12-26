@@ -312,7 +312,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
 
       // The last step of deleting. It leaves a marker so this sign-in can't start again.
-      allow delete: if isMe(uid) && resource.data.deleting == true && existsAfter(deletedUserPath(uid));
+      allow delete: if isMe(uid) && resource.data.deleting == true && existsAfter(deletedUserPath(uid))
+        // Out of every group first, so nobody stays a member with no account.
+        && resource.data.groupIds.size() == 0;
 
       allow update: if isMe(uid)
         && onlyChanges(['name', 'photo', 'groupIds', 'deleting', 'sealedAt', 'hideSeal'])
@@ -392,12 +394,14 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/deletedGroups/$(gid));
 
       function adminRenames() {
-        return resource.data.adminId == request.auth.uid
+        return isActive()
+          && resource.data.adminId == request.auth.uid
           && onlyChanges(['name'])
           && validText(request.resource.data.name, 40);
       }
       function adminTurnsOffLinks(gid) {
-        return resource.data.adminId == request.auth.uid
+        return isActive()
+          && resource.data.adminId == request.auth.uid
           && onlyChanges(['inviteEpoch'])
           && request.resource.data.inviteEpoch == resource.data.inviteEpoch + 1;
       }
@@ -420,7 +424,8 @@ service cloud.firestore {
                 : request.resource.data.adminId == resource.data.adminId);
       }
       function adminRemoves(gid) {
-        return resource.data.adminId == request.auth.uid
+        return isActive()
+          && resource.data.adminId == request.auth.uid
           && onlyChanges(['memberCount', 'inviteEpoch', 'lastRemoved'])
           && request.resource.data.memberCount == resource.data.memberCount - 1
           && request.resource.data.inviteEpoch == resource.data.inviteEpoch + 1

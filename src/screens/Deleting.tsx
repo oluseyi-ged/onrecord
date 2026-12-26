@@ -1,7 +1,7 @@
 import { deleteUser } from 'firebase/auth'
 import { useCallback, useEffect, useState } from 'react'
 import { eraseAccountData } from '../data/account'
-import { auth, db, forgetDevice } from '../firebase'
+import { auth, db } from '../firebase'
 import { ErrorText, errorCode, errorMessage } from '../ui'
 import { SignInAgain } from './reauth'
 
@@ -12,9 +12,9 @@ function finish() {
   running ??= (async () => {
     const user = auth.currentUser
     if (!user) return
-    await eraseAccountData(db, user.uid)
+    // Another device doing the same thing can get in the way once.
+    await eraseAccountData(db, user.uid).catch(() => eraseAccountData(db, user.uid))
     await deleteUser(user)
-    await forgetDevice()
   })().finally(() => {
     running = null
   })

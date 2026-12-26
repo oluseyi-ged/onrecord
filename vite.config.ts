@@ -12,7 +12,11 @@ const serviceWorker = (): Plugin => ({
     const built = Object.keys(bundle).map((file) => `/${file}`)
     const files = [...new Set([...built, '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'])]
     const worker = readFileSync('sw.js', 'utf8')
-    const version = createHash('sha256').update(files.join() + worker).digest('hex').slice(0, 12)
+    // Files without a hash in their name count by their contents.
+    const unnamed = ['index.html', 'public/manifest.webmanifest', 'public/icon.svg', 'public/icon-192.png']
+    const hash = createHash('sha256').update(files.join() + worker)
+    for (const file of unnamed) hash.update(readFileSync(file))
+    const version = hash.digest('hex').slice(0, 12)
     this.emitFile({
       type: 'asset',
       fileName: 'sw.js',

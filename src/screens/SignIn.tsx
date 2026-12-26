@@ -13,7 +13,7 @@ import { useSession } from '../session'
 import { ErrorText, errorCode, Field, useAction } from '../ui'
 import { emailError, passwordError } from '../validate'
 
-const REDIRECT_INSTEAD = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment']
+export const REDIRECT_INSTEAD = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment']
 
 async function google() {
   const provider = new GoogleAuthProvider()
