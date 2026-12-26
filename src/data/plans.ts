@@ -11,6 +11,7 @@ import {
   type WriteBatch,
 } from 'firebase/firestore'
 import { STATUS_EVENTS, type EventType, type Plan, type PlanInput } from '../plan'
+import { withdrawAsk } from './asks'
 
 const planRef = (db: Firestore, uid: string, id: string) => doc(db, 'users', uid, 'plans', id)
 const eventRef = (db: Firestore, uid: string, id: string, eventId = 'created') =>
@@ -207,6 +208,7 @@ export async function updatePlan(db: Firestore, uid: string, id: string, input: 
     for (const entry of await groupEntries(db, gid, uid, id)) batch.delete(entry.ref)
   }
   await batch.commit()
+  for (const gid of removed) await withdrawAsk(db, gid, `${uid}_${id}`)
 }
 
 /** Only possible before the plan locks. */
@@ -222,6 +224,7 @@ export async function deletePlan(db: Firestore, uid: string, id: string) {
     for (const entry of await groupEntries(db, gid, uid, id)) batch.delete(entry.ref)
   }
   await batch.commit()
+  for (const gid of plan.groupIds) await withdrawAsk(db, gid, `${uid}_${id}`)
 }
 
 /** Adds the removal of someone's plan copies to a batch that takes them out of a group. */

@@ -28,11 +28,6 @@ export function useFeed(gid: string, uid: string) {
       (snap) => setEvents(snap.docs.map((d) => ({ id: d.id, ...d.data(estimate) }) as PlanEvent)),
       fail,
     )
-    const stopCheers = onSnapshot(
-      query(collection(db, 'groups', gid, 'cheers'), orderBy('at', 'desc'), limit(200)),
-      (snap) => setCheers(snap.docs.map((d) => d.data() as Cheer)),
-      fail,
-    )
     const stopAsks = ([['ownerId', setSent], ['friendId', setReceived]] as const).map(([side, set]) =>
       onSnapshot(
         query(collection(db, 'groups', gid, 'asks'), where(side, '==', uid)),
@@ -43,10 +38,20 @@ export function useFeed(gid: string, uid: string) {
     return () => {
       stopPlans()
       stopEvents()
-      stopCheers()
       stopAsks.forEach((stop) => stop())
     }
   }, [gid, uid])
+
+  // Only for the entries on screen, so none of them is ever cut off.
+  const shown = events?.map((e) => e.id).join(' ')
+  useEffect(() => {
+    if (!shown) return
+    return onSnapshot(
+      query(collection(db, 'groups', gid, 'cheers'), where('eventId', 'in', shown.split(' '))),
+      (snap) => setCheers(snap.docs.map((d) => d.data() as Cheer)),
+      (e) => setError(errorMessage(e)),
+    )
+  }, [gid, shown])
 
   return { plans, events, cheers, sent, received, error }
 }

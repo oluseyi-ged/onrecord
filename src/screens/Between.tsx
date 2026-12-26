@@ -11,7 +11,11 @@ import { ErrorText, errorMessage, Field, TextArea, useAction } from '../ui'
 import { day } from './PlanRow'
 import { useNow } from './useNow'
 
-const until = (by: string) => day.format(new Date(`${by}T12:00:00Z`))
+// A date like 30 February gets past the rules; show it as written rather than crash.
+const until = (by: string) => {
+  const date = new Date(`${by}T12:00:00Z`)
+  return Number.isNaN(date.getTime()) ? by : day.format(date)
+}
 
 /** Asks waiting on you, and the ones you've answered. */
 export function Incoming({ gid, asks, names }: { gid: string; asks: Ask[]; names: Map<string, string> }) {
@@ -58,10 +62,12 @@ export function AskBox({ gid, planId, members, ask }: {
           You asked {name}: “{ask.step}” by {until(ask.by)}.{' '}
           {ask.answer ? `${name} said ${ask.answer}.` : 'No answer yet.'}
         </span>
-        <button type="button" className="link" disabled={action.busy}
-          onClick={() => void action.run(async () => { await withdrawAsk(db, gid, ask.id); setOpen(false) })}>
-          Take it back
-        </button>
+        {!ask.answer && (
+          <button type="button" className="link" disabled={action.busy}
+            onClick={() => void action.run(async () => { await withdrawAsk(db, gid, ask.id); setOpen(false) })}>
+            Take it back
+          </button>
+        )}
         <ErrorText>{action.error}</ErrorText>
       </div>
     )

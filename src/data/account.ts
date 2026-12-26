@@ -44,6 +44,7 @@ export async function eraseAccountData(db: Firestore, uid: string) {
   for (const name of ['events', 'plans', 'cheers', 'asks'])
     await deleteAll(db, await found(query(collectionGroup(db, name), where('ownerId', '==', uid))))
   await deleteAll(db, await found(query(collectionGroup(db, 'asks'), where('friendId', '==', uid))))
+  await deleteAll(db, await found(query(collectionGroup(db, 'cheers'), where('entryOwnerId', '==', uid))))
   // Guesses they made and guesses about them. The words go without ever being read.
   for (const side of ['authorId', 'subjectId']) {
     const guesses = await found(query(collection(db, 'predictions'), where(side, '==', uid)))

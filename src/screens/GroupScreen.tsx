@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { cheer, focusedPlan, shareFocus, type Cheer } from '../data/extras'
+import { cheer, focusedPlan, lagosDay, shareFocus, type Cheer } from '../data/extras'
 import type { Member } from '../data/groups'
 import { showSealed } from '../data/letter'
 import { db } from '../firebase'
@@ -45,7 +45,7 @@ function Saw({ gid, event, cheers, names }: {
       )}
       {!mine && event.ownerId !== person.uid && (
         <button type="button" className="link" disabled={action.busy}
-          onClick={() => void action.run(() => cheer(db, gid, person.uid, event.id))}>
+          onClick={() => void action.run(() => cheer(db, gid, person.uid, event))}>
           Saw it
         </button>
       )}
@@ -152,7 +152,9 @@ export function GroupScreen() {
       </div>
       <div className="rows">
         {(alone || inviting) && <InvitePanel group={group} />}
-        <Incoming gid={gid} asks={feed.received} names={names} />
+        <Incoming gid={gid} asks={feed.received.filter((a) =>
+          // Gone once its plan is closed or out of the group, its date has passed, or you said no.
+          feed.plans?.get(a.id)?.status === 'active' && a.by >= lagosDay(now) && a.answer !== 'no')} names={names} />
         {view === 'latest' ? (
           <ul className="feed">
             {feed.events.length === 0 && <li className="row">Nothing yet.</li>}

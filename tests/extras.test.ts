@@ -44,7 +44,7 @@ async function world() {
   await groups.joinGroup(ben, person('ben'), (await groups.loadInvite(ben, code))!)
   const open = await plans.createPlan(ada, 'ada', input({ groupIds: [gid] }))
   const secret = await plans.createPlan(ada, 'ada', input({ private: true, groupIds: [gid] }))
-  const entry = `ada_${open}_created`
+  const entry = { id: `ada_${open}_created`, ownerId: 'ada' }
   return { ada, ben, eve, gid, open, secret, entry }
 }
 const now = Date.parse('2027-01-15T12:00:00Z')
@@ -71,7 +71,7 @@ describe('focus, cheers and asks', () => {
     await assertFails(extras.cheer(ada, gid, 'ada', entry))
     await assertFails(extras.cheer(eve, gid, 'eve', entry))
     await assertFails(extras.cheer(ben, gid, 'ada', entry))
-    await assertFails(extras.cheer(ben, gid, 'ben', 'no-such-entry'))
+    await assertFails(extras.cheer(ben, gid, 'ben', { id: 'no-such-entry', ownerId: 'ada' }))
     await assertFails(getDocs(collection(eve, 'groups', gid, 'cheers')))
   })
 
@@ -92,7 +92,76 @@ describe('focus, cheers and asks', () => {
     await assertFails(getDoc(doc(eve, 'groups', gid, 'asks', id)))
     await assertSucceeds(getDocs(query(collection(ben, 'groups', gid, 'asks'), where('friendId', '==', 'ben'))))
     await assertFails(deleteDoc(doc(ben, 'groups', gid, 'asks', id)))
-    await assertSucceeds(extras.withdrawAsk(ada, gid, id))
+    await assertFails(extras.withdrawAsk(ada, gid, id))
+    const other = await plans.createPlan(ada, 'ada', input({ groupIds: [gid] }))
+    await extras.askFriend(ada, gid, { ...ask, planId: other })
+    await assertFails(deleteDoc(doc(ben, 'groups', gid, 'asks', `ada_${other}`)))
+    await assertSucceeds(extras.withdrawAsk(ada, gid, `ada_${other}`))
+  })
+})
+
+describe('asks over time', () => {
+  beforeAll(() => load())
+  beforeEach(() => env.clearFirestore())
+
+  const askBen = (planId: string, by = '2027-01-20') =>
+    ({ ownerId: 'ada', planId, friendId: 'ben', step: 'Walk', by })
+  const stored = async (gid: string, planId: string) => {
+    let found = false
+    await env.withSecurityRulesDisabled(async (c) => {
+      found = (await getDoc(doc(c.firestore() as unknown as Firestore, 'groups', gid, 'asks', `ada_${planId}`))).exists()
+    })
+    return found
+  }
+
+  test('a date that isn’t one is refused', async () => {
+    const { ada, gid, open } = await world()
+    await assertFails(extras.askFriend(ada, gid, askBen(open, '2027-99-99')))
+  })
+
+  test('an answer can’t be wiped by taking the ask back', async () => {
+    const { ada, ben, gid, open } = await world()
+    await extras.askFriend(ada, gid, askBen(open))
+    await extras.answerAsk(ben, gid, `ada_${open}`, 'no')
+    await assertFails(extras.withdrawAsk(ada, gid, `ada_${open}`))
+  })
+
+  test('an answered ask goes with its plan', async () => {
+    const { ada, ben, gid, open } = await world()
+    await extras.askFriend(ada, gid, askBen(open))
+    await extras.answerAsk(ben, gid, `ada_${open}`, 'yes')
+    await plans.deletePlan(ada, 'ada', open)
+    expect(await stored(gid, open)).toBe(false)
+  })
+
+  test('an ask goes when its plan is taken out of the group', async () => {
+    const { ada, gid, open } = await world()
+    await extras.askFriend(ada, gid, askBen(open))
+    await plans.updatePlan(ada, 'ada', open, input({ groupIds: [] }))
+    expect(await stored(gid, open)).toBe(false)
+  })
+
+  test('an ask goes when the person who asked leaves', async () => {
+    const { ada, ben, gid } = await world()
+    const planId = await plans.createPlan(ben, 'ben', input({ groupIds: [gid] }))
+    await extras.askFriend(ben, gid, { ownerId: 'ben', planId, friendId: 'ada', step: 'Walk', by: '2027-01-20' })
+    await extras.answerAsk(ada, gid, `ben_${planId}`, 'yes')
+    await groups.leaveGroup(ben, 'ben', gid)
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore() as unknown as Firestore
+      expect((await getDocs(collection(db, 'groups', gid, 'asks'))).size).toBe(0)
+    })
+  })
+
+  test('deleting an account takes what others saw on its entries', async () => {
+    const { ada, ben, gid, entry } = await world()
+    await extras.cheer(ben, gid, 'ben', entry)
+    await markDeleting(ada, 'ada')
+    await eraseAccountData(ada, 'ada')
+    await env.withSecurityRulesDisabled(async (c) => {
+      const db = c.firestore() as unknown as Firestore
+      expect((await getDocs(collection(db, 'groups', gid, 'cheers'))).size).toBe(0)
+    })
   })
 })
 

@@ -350,12 +350,15 @@ service cloud.firestore {
       // "I saw this", once, on someone else's entry. Never changed.
       allow create: if signedIn() && isActive() && isMember(gid)
         && cheerId == request.resource.data.eventId + '_' + request.auth.uid
-        && request.resource.data.keys().hasOnly(['eventId', 'ownerId', 'at'])
+        && request.resource.data.keys().hasOnly(['eventId', 'ownerId', 'entryOwnerId', 'at'])
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.at == request.time
-        && get(/databases/$(database)/documents/groups/$(gid)/events/$(request.resource.data.eventId)).data.ownerId
-             != request.auth.uid;
-      allow delete: if isDeleting() && resource.data.ownerId == request.auth.uid;
+        && request.resource.data.entryOwnerId != request.auth.uid
+        && request.resource.data.entryOwnerId
+             == get(/databases/$(database)/documents/groups/$(gid)/events/$(request.resource.data.eventId)).data.ownerId;
+      // Goes when either person deletes their account.
+      allow delete: if isDeleting()
+        && (resource.data.ownerId == request.auth.uid || resource.data.entryOwnerId == request.auth.uid);
     }
 
     // "Do the first step with me." Seen by the two people in it, one per plan.
@@ -370,7 +373,7 @@ service cloud.firestore {
         && exists(memberPath(gid, request.resource.data.friendId))
         && get(copyPath(gid, request.auth.uid, request.resource.data.planId)).data.private == false
         && validText(request.resource.data.step, 140)
-        && request.resource.data.by is string && request.resource.data.by.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.by is string && request.resource.data.by.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
         && request.resource.data.answer == null
         && request.resource.data.at == request.time;
       allow update: if signedIn() && isActive() && isMember(gid)
@@ -378,7 +381,10 @@ service cloud.firestore {
         && resource.data.answer == null
         && onlyChanges(['answer'])
         && request.resource.data.answer in ['yes', 'no'];
-      allow delete: if (signedIn() && resource.data.ownerId == request.auth.uid)
+      // Taken back only while unanswered. Once answered it stays, unless its plan leaves the group.
+      allow delete: if (signedIn() && askId.split('_')[0] == request.auth.uid
+          && (resource == null || resource.data.answer == null || isDeleting()
+              || !existsAfter(copyPath(gid, request.auth.uid, askId.split('_')[1]))))
         || (isDeleting() && resource.data.friendId == request.auth.uid);
     }
 
@@ -423,7 +429,8 @@ service cloud.firestore {
       allow list: if isDeleting() && resource.data.ownerId == request.auth.uid;
     }
     match /{path=**}/cheers/{cheerId} {
-      allow list: if isDeleting() && resource.data.ownerId == request.auth.uid;
+      allow list: if isDeleting()
+        && (resource.data.ownerId == request.auth.uid || resource.data.entryOwnerId == request.auth.uid);
     }
     match /{path=**}/asks/{askId} {
       allow list: if isDeleting()

@@ -15,8 +15,10 @@ import {
   writeBatch,
   type Firestore,
   type WriteBatch,
+  where,
 } from 'firebase/firestore'
 import { dropCopies, unlistGroup } from './plans'
+import { withdrawAsk } from './asks'
 
 export interface Profile {
   name: string
@@ -211,6 +213,8 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string, erasin
   batch.delete(memberRef(db, group.id, uid))
   batch.update(userRef(db, uid), { groupIds: arrayRemove(group.id) })
   if (!erasing) await dropCopies(db, batch, gid, uid)
+  // Read while still a member. Account deletion finds these itself.
+  const asks = erasing ? [] : (await getDocs(query(collection(db, 'groups', gid, 'asks'), where('ownerId', '==', uid)))).docs
   if (group.memberCount === 1) {
     batch.delete(groupRef(db, group.id))
     batch.set(doc(db, 'deletedGroups', group.id), { at: serverTimestamp() })
@@ -224,6 +228,7 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string, erasin
     batch.update(groupRef(db, group.id), change)
   }
   await batch.commit()
+  for (const ask of asks) await withdrawAsk(db, gid, ask.id)
   if (!erasing) await unlistGroup(db, uid, gid)
 }
 

@@ -1,9 +1,12 @@
-import { collection, doc, getDoc, serverTimestamp, setDoc, updateDoc, deleteDoc, type Firestore } from 'firebase/firestore'
+import { collection, doc, getDoc, serverTimestamp, setDoc, updateDoc, type Firestore } from 'firebase/firestore'
 // Guesses are secret until December, so like the letter they are never kept on the device.
 import * as lite from 'firebase/firestore/lite'
 
+/** Today in Lagos, as "2027-01-20". */
+export const lagosDay = (now: number) => new Date(now + 3_600_000).toISOString().slice(0, 10)
+
 /** The month in Lagos, as "2027-01". A focus lasts until it changes. */
-export const lagosMonth = (now: number) => new Date(now + 3_600_000).toISOString().slice(0, 7)
+export const lagosMonth = (now: number) => lagosDay(now).slice(0, 7)
 
 /** The plan in focus this month, if any. */
 export const focusedPlan = (focus: string | null | undefined, now: number) =>
@@ -33,8 +36,15 @@ export interface Cheer {
 }
 
 /** "I saw this." One per person per entry, and never counted. */
-export const cheer = (db: Firestore, gid: string, uid: string, eventId: string) =>
-  setDoc(doc(db, 'groups', gid, 'cheers', `${eventId}_${uid}`), { eventId, ownerId: uid, at: serverTimestamp() })
+export const cheer = (db: Firestore, gid: string, uid: string, entry: { id: string; ownerId: string }) =>
+  setDoc(doc(db, 'groups', gid, 'cheers', `${entry.id}_${uid}`), {
+    eventId: entry.id,
+    ownerId: uid,
+    entryOwnerId: entry.ownerId,
+    at: serverTimestamp(),
+  })
+
+export { withdrawAsk } from './asks'
 
 export interface Ask {
   id: string
@@ -56,8 +66,6 @@ export const askFriend = (db: Firestore, gid: string, ask: Pick<Ask, 'ownerId' |
 
 export const answerAsk = (db: Firestore, gid: string, id: string, answer: 'yes' | 'no') =>
   updateDoc(doc(collection(db, 'groups', gid, 'asks'), id), { answer })
-
-export const withdrawAsk = (db: Firestore, gid: string, id: string) => deleteDoc(doc(db, 'groups', gid, 'asks', id))
 
 export interface Guess {
   authorName: string
