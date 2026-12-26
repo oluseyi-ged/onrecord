@@ -114,6 +114,8 @@ export async function loadMyGroups(db: Firestore, uid: string, groupIds: string[
       } catch (error: unknown) {
         if (!isDenied(error)) throw error
       }
+      // Plans first: if this is interrupted, the id is still listed and it runs again.
+      await unlistGroup(db, uid, gid)
       await updateDoc(userRef(db, uid), { groupIds: arrayRemove(gid) })
       return null
     }),
@@ -162,6 +164,8 @@ export const isMember = async (db: Firestore, gid: string, uid: string) =>
   (await getDoc(memberRef(db, gid, uid))).exists()
 
 export async function joinGroup(db: Firestore, person: Person, invite: Invite) {
+  // A plan can still list this group from before you were removed.
+  await unlistGroup(db, person.uid, invite.gid)
   const batch = writeBatch(db)
   batch.set(memberRef(db, invite.gid, person.uid), memberData(person, invite.code))
   batch.update(groupRef(db, invite.gid), { memberCount: increment(1) })
@@ -197,6 +201,7 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string) {
   await dropCopies(db, batch, gid, uid)
   if (group.memberCount === 1) {
     batch.delete(groupRef(db, group.id))
+    batch.set(doc(db, 'deletedGroups', group.id), { at: serverTimestamp() })
   } else {
     const change: Record<string, unknown> = { memberCount: increment(-1), lastRemoved: uid }
     if (group.adminId === uid) {

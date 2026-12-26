@@ -51,7 +51,9 @@ service cloud.firestore {
     match /users/{uid}/plans/{planId} {
       allow read: if isMe(uid);
 
+      // Copy names are <owner>_<plan>, so a plan id can't hold an underscore.
       allow create: if isMe(uid) && isActive()
+        && planId.matches('^[A-Za-z0-9]{1,40}$')
         && validPlan(request.resource.data)
         && request.resource.data.ownerId == uid
         && request.resource.data.status == 'active'
@@ -64,6 +66,7 @@ service cloud.firestore {
         && request.resource.data.lastUpdateAt == request.time
         && request.resource.data.statusChangedAt == request.time
         && request.resource.data.lastEventId == 'created'
+        && !exists(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
         && existsAfter(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
         && newGroupOk(0) && newGroupOk(1) && newGroupOk(2);
 
@@ -93,7 +96,7 @@ service cloud.firestore {
         let ids = request.resource.data.groupIds;
         return ids.size() <= i
           || (!existsAfter(memberPath(ids[i], uid))
-                ? ids[i] in resource.data.groupIds
+                ? ids[i] in resource.data.groupIds && !existsAfter(copyPath(ids[i], uid, planId))
                 : matchesPlan(getAfter(copyPath(ids[i], uid, planId)).data, request.resource.data));
       }
       // Taking it out of a group removes the copy. Once locked, only leaving the group does that.
@@ -106,6 +109,7 @@ service cloud.firestore {
       }
 
       allow delete: if isMe(uid) && !isLocked(resource.data)
+        && !existsAfter(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
         && goneFrom(0) && goneFrom(1) && goneFrom(2);
 
       function goneFrom(i) {
@@ -198,6 +202,7 @@ service cloud.firestore {
         && request.resource.data.inviteEpoch == 0
         && request.resource.data.lastRemoved == null
         && request.resource.data.createdAt == request.time
+        && !exists(/databases/$(database)/documents/deletedGroups/$(gid))
         && existsAfter(memberPath(gid, request.auth.uid));
 
       allow update: if signedIn() && (
@@ -211,7 +216,8 @@ service cloud.firestore {
       allow delete: if signedIn()
         && resource.data.adminId == request.auth.uid
         && resource.data.memberCount == 1
-        && !existsAfter(memberPath(gid, request.auth.uid));
+        && !existsAfter(memberPath(gid, request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/deletedGroups/$(gid));
 
       function adminRenames() {
         return resource.data.adminId == request.auth.uid
@@ -295,12 +301,22 @@ service cloud.firestore {
       }
     }
 
+    // A deleted group's id is never used again, so its history can't be picked up by someone else.
+    match /deletedGroups/{gid} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && isAdmin(gid)
+        && !existsAfter(groupPath(gid));
+    }
+
     // Copies of members' plans, one per plan per group, named <owner>_<plan>.
     match /groups/{gid}/plans/{copyId} {
       allow read: if isMember(gid);
 
       allow create, update: if isMe(request.resource.data.ownerId)
         && existsAfter(memberPath(gid, request.auth.uid))
+        && copyId.split('_').size() == 2
         && copyId.split('_')[0] == request.auth.uid
         && gid in getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data.groupIds
         && matchesPlan(request.resource.data, getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data);
@@ -327,9 +343,11 @@ service cloud.firestore {
         && !exists(planPath(request.auth.uid, request.resource.data.planId))
         && gid in getAfter(planPath(request.auth.uid, request.resource.data.planId)).data.groupIds;
 
+      // Before the lock it goes with the plan, or when the plan is taken out of this group.
       allow delete: if isMe(resource.data.ownerId)
         && !isLocked(get(planPath(request.auth.uid, resource.data.planId)).data)
-        && !existsAfter(planPath(request.auth.uid, resource.data.planId));
+        && (!existsAfter(planPath(request.auth.uid, resource.data.planId))
+            || !(gid in getAfter(planPath(request.auth.uid, resource.data.planId)).data.groupIds));
     }
 
     // Anyone holding the exact code can read a live invitation. Listing is denied.

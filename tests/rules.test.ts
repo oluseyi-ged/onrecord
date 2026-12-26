@@ -285,19 +285,9 @@ describe('leaving and removing', () => {
 })
 
 describe('found in review', () => {
-  test('an old link cannot reach a group recreated under the same id', async () => {
+  test('an old link cannot reach a group that was deleted', async () => {
     const { ada, gid, code } = await setup()
     await data.leaveGroup(ada, 'ada', gid)
-    const eve = await signUp('eve')
-    const batch = writeBatch(eve)
-    batch.set(doc(eve, 'groups', gid), {
-      name: 'Evil', adminId: 'eve', memberCount: 1, inviteEpoch: 0, lastRemoved: null, createdAt: serverTimestamp(),
-    })
-    batch.set(doc(eve, 'groups', gid, 'members', 'eve'), {
-      uid: 'eve', name: 'eve', photo: null, joinedAt: serverTimestamp(), letterSealed: false, inviteCode: null,
-    })
-    batch.update(doc(eve, 'users/eve'), { groupIds: arrayUnion(gid) })
-    await batch.commit()
     const ben = await signUp('ben')
     expect(await data.loadInvite(ben, code)).toBeNull()
     await assertFails(data.joinGroup(ben, person('ben'), { code, gid, groupName: '', inviterName: '', epoch: 0 }))

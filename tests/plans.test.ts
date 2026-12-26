@@ -253,6 +253,80 @@ describe('privacy', () => {
   })
 })
 
+describe('found in review', () => {
+  beforeAll(() => load(2100))
+  beforeEach(() => env.clearFirestore())
+
+  const withPlan = async () => {
+    const ada = await signUp('ada')
+    const gid = await groups.createGroup(ada, person('ada'), 'G')
+    const id = await plans.createPlan(ada, 'ada', input({ groupIds: [gid] }))
+    return { ada, gid, id }
+  }
+
+  test('an underscore cannot separate a plan from its group copy', async () => {
+    const { ada, gid, id } = await withPlan()
+    await assertFails(plans.createPlan(ada, 'ada', input({ groupIds: [gid] }), `${id}_x`))
+    const copy = await read(`groups/${gid}/plans/ada_${id}`)
+    await assertFails(setDoc(doc(ada, 'groups', gid, 'plans', `ada_${id}_ghost`), copy!))
+  })
+
+  test('leaving while keeping the copy does not let the plan drift from it', async () => {
+    const { ada, gid, id } = await withPlan()
+    const ben = await join(ada, 'ada', gid, 'ben')
+    const mine = await plans.createPlan(ben, 'ben', input({ groupIds: [gid] }))
+    const batch = writeBatch(ben)
+    batch.delete(doc(ben, 'groups', gid, 'members', 'ben'))
+    batch.update(doc(ben, 'groups', gid), { memberCount: 1, lastRemoved: 'ben' })
+    await batch.commit()
+    await assertFails(updateDoc(doc(ben, 'users/ben/plans', mine), { title: 'Changed quietly' }))
+    expect(id).toBeTruthy()
+  })
+
+  test('a deleted group cannot be recreated to read its history', async () => {
+    const { ada, gid } = await withPlan()
+    await groups.leaveGroup(ada, 'ada', gid)
+    const eve = await signUp('eve')
+    const batch = writeBatch(eve)
+    batch.set(doc(eve, 'groups', gid), {
+      name: 'Again', adminId: 'eve', memberCount: 1, inviteEpoch: 0, lastRemoved: null, createdAt: serverTimestamp(),
+    })
+    batch.set(doc(eve, 'groups', gid, 'members', 'eve'), {
+      uid: 'eve', name: 'eve', photo: null, joinedAt: serverTimestamp(), letterSealed: false, inviteCode: null,
+    })
+    batch.update(doc(eve, 'users/eve'), { groupIds: [gid] })
+    await assertFails(batch.commit())
+    await assertFails(setDoc(doc(eve, 'deletedGroups', 'someone-elses'), { at: serverTimestamp() }))
+  })
+
+  test('a plan and its first event live and die together', async () => {
+    const { ada, gid, id } = await withPlan()
+    const batch = writeBatch(ada)
+    batch.delete(doc(ada, 'users/ada/plans', id))
+    batch.delete(doc(ada, 'groups', gid, 'plans', `ada_${id}`))
+    await assertFails(batch.commit())
+  })
+
+  test('taking a plan out of a group before the lock takes its entry too', async () => {
+    const { ada, gid, id } = await withPlan()
+    await plans.updatePlan(ada, 'ada', id, input())
+    expect(await read(`groups/${gid}/events/ada_${id}_created`)).toBeUndefined()
+  })
+
+  test('rejoining, or resuming a leave, tidies stale plans', async () => {
+    const { ada, gid } = await withPlan()
+    const ben = await join(ada, 'ada', gid, 'ben')
+    const mine = await plans.createPlan(ben, 'ben', input({ groupIds: [gid] }))
+    await groups.removeMember(ada, gid, 'ben')
+    await groups.loadMyGroups(ben, 'ben', [gid])
+    expect((await read(`users/ben/plans/${mine}`))?.groupIds).toEqual([])
+    const { code } = await groups.createInvite(ada, person('ada'), gid)
+    await admin((db) => updateDoc(doc(db, 'users/ben/plans', mine), { groupIds: [gid] }))
+    await groups.joinGroup(ben, person('ben'), (await groups.loadInvite(ben, code))!)
+    expect((await read(`users/ben/plans/${mine}`))?.groupIds).toEqual([])
+  })
+})
+
 describe('after the lock', () => {
   beforeAll(() => load(2000))
   beforeEach(() => env.clearFirestore())

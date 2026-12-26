@@ -104,9 +104,13 @@ export async function updatePlan(db: Firestore, uid: string, id: string, input: 
   const batch = writeBatch(db)
   batch.update(planRef(db, uid, id), next as Record<string, unknown>)
   for (const gid of groupIds) batch.set(copyRef(db, gid, uid, id), groupCopy(after))
-  for (const gid of before.groupIds) {
-    if (!groupIds.includes(gid)) batch.delete(copyRef(db, gid, uid, id))
-  }
+  const removed = before.groupIds.filter((gid) => !groupIds.includes(gid))
+  for (const gid of removed) batch.delete(copyRef(db, gid, uid, id))
+  // Taken out before the lock: its "added a plan" entry goes too.
+  const entries = await Promise.all(
+    removed.filter((gid) => member.includes(gid)).map((gid) => getDoc(groupEventRef(db, gid, uid, id))),
+  )
+  for (const entry of entries) if (entry.exists()) batch.delete(entry.ref)
   await batch.commit()
 }
 
@@ -131,17 +135,18 @@ export async function dropCopies(db: Firestore, batch: WriteBatch, gid: string, 
   for (const copy of copies.docs) batch.delete(copy.ref)
 }
 
-/** Tidies the group id off your own plans once you're out. Safe to run again. */
+/** Takes a group you're no longer in off your own plans. Safe to run again. */
 export async function unlistGroup(db: Firestore, uid: string, gid: string) {
   const plans = (await loadPlans(db, uid)).filter((p) => p.groupIds.includes(gid))
   for (const plan of plans) {
-    const groupIds = plan.groupIds.filter((other) => other !== gid)
-    const member = await stillIn(db, uid, groupIds)
+    const groupIds = await stillIn(db, uid, plan.groupIds.filter((other) => other !== gid))
     const batch = writeBatch(db)
     batch.update(planRef(db, uid, plan.id), { groupIds })
-    const after = { ...plan, groupIds }
-    const { id, ...stored } = after
-    for (const other of member) batch.set(copyRef(db, other, uid, id), groupCopy(stored))
+    const { id, ...stored } = { ...plan, groupIds }
+    for (const other of plan.groupIds) {
+      if (groupIds.includes(other)) batch.set(copyRef(db, other, uid, id), groupCopy(stored))
+      else batch.delete(copyRef(db, other, uid, id))
+    }
     await batch.commit()
   }
 }
