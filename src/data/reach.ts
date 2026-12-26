@@ -66,7 +66,8 @@ export async function loadWindow(db: Firestore, code: string): Promise<ShopWindo
 }
 
 export async function openWindow(db: Firestore, group: Group, line: string) {
-  const code = group.window ?? newInviteCode()
+  // Starts with the group's id, which the rules insist on: no other group can ever use it.
+  const code = group.window ?? `${group.id}-${newInviteCode()}`
   const batch = writeBatch(db)
   batch.update(doc(db, 'groups', group.id), { window: code })
   batch.set(windowRef(db, code), {
@@ -95,11 +96,13 @@ export async function refreshWindow(db: Firestore, group: Group) {
     await updateDoc(windowRef(db, group.window), { size: group.memberCount, groupName: group.name })
 }
 
-export const askToJoin = (db: Firestore, person: Person, window: ShopWindow, code: string) =>
-  setDoc(requestRef(db, window.gid, person.uid), {
+export async function askToJoin(db: Firestore, person: Person, offer: ShopWindow, code: string) {
+  // Someone may have suggested them already. Asking for themselves takes its place.
+  await removeRequest(db, offer.gid, person.uid)
+  await setDoc(requestRef(db, offer.gid, person.uid), {
     uid: person.uid,
     name: person.name,
-    groupName: window.groupName,
+    groupName: offer.groupName,
     code,
     from: null,
     byId: null,
@@ -107,6 +110,7 @@ export const askToJoin = (db: Firestore, person: Person, window: ShopWindow, cod
     approved: false,
     at: serverTimestamp(),
   })
+}
 
 /** Suggests someone you share another group with. They hear nothing unless the admin agrees. */
 export const suggest = (

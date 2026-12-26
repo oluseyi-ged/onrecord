@@ -536,7 +536,7 @@ service cloud.firestore {
           && resource.data.adminId == request.auth.uid
           && onlyChanges(['window'])
           && (code == null
-              || (code.matches('^[A-Za-z0-9_-]{16,64}$')
+              || (code.matches('^[A-Za-z0-9_-]{16,64}$') && code.split('-')[0] == gid
                   && getAfter(/databases/$(database)/documents/windows/$(code)).data.gid == gid));
       }
 
@@ -576,10 +576,12 @@ service cloud.firestore {
             && request.resource.data.name == get(memberPath(from, uid)).data.name;
         }
 
-        allow update: if signedIn() && isActive() && isAdmin(gid)
+        allow update: if signedIn() && isActive() && isAdmin(gid) && !exists(memberPath(gid, uid))
           && onlyChanges(['approved']) && request.resource.data.approved == true;
-        allow delete: if isMe(uid) || (signedIn() && isAdmin(gid))
-          || (isDeleting() && resource.data.byId == request.auth.uid);
+        // Account deletion is checked first: it costs no look at the group.
+        allow delete: if isMe(uid)
+          || (isDeleting() && resource.data.byId == request.auth.uid)
+          || (signedIn() && isAdmin(gid));
       }
 
       match /members/{uid} {
@@ -633,7 +635,9 @@ service cloud.firestore {
       function joinsByInvite(gid) {
         let invite = get(invitePath(request.resource.data.inviteCode)).data;
         let group = get(groupPath(gid)).data;
+        // Any way of joining uses up a request, so an old approval can't undo a removal.
         return invite.gid == gid
+          && !existsAfter(/databases/$(database)/documents/groups/$(gid)/requests/$(request.auth.uid))
           && invite.createdAt >= group.createdAt
           && invite.epoch == group.inviteEpoch
           && request.time < invite.createdAt + duration.value(14, 'd')
@@ -725,14 +729,17 @@ service cloud.firestore {
         && get(groupPath(resource.data.gid)).data.get('window', null) == code;
       allow create, update: if signedIn() && isActive()
         && request.resource.data.keys().hasOnly(['gid', 'groupName', 'line', 'size', 'at'])
+        // The code starts with the group's id, so it can't be taken over or reused by another group.
+        && code.split('-')[0] == request.resource.data.gid
         && getAfter(groupPath(request.resource.data.gid)).data.get('window', null) == code
         && request.resource.data.groupName == getAfter(groupPath(request.resource.data.gid)).data.name
         && request.resource.data.size == getAfter(groupPath(request.resource.data.gid)).data.memberCount
         && validText(request.resource.data.line, 100)
-        && (isAdmin(request.resource.data.gid)
+        && ((isAdmin(request.resource.data.gid) && request.resource.data.at == request.time)
             // Any member may bring the name and size up to date.
             || (resource != null && isMember(resource.data.gid) && onlyChanges(['size', 'groupName'])));
-      allow delete: if signedIn() && isAdmin(resource.data.gid);
+      // Deleting one that isn't there is fine, so closing never gets stuck.
+      allow delete: if signedIn() && (resource == null || isAdmin(resource.data.gid));
     }
 
     // One goal two groups agree on. It holds the group names and the goal, nothing about anyone.

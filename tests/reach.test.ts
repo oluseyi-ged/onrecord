@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { collection, collectionGroup, doc, getDoc, getDocs, query, setDoc, updateDoc, where, type Firestore } from 'firebase/firestore'
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  type Firestore, } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { eraseAccountData, markDeleting } from '../src/data/account'
 import * as groups from '../src/data/groups'
@@ -140,5 +141,65 @@ describe('a goal between two groups', () => {
     await groups.leaveGroup(ben, 'ben', gid)
     await groups.leaveGroup(ada, 'ada', gid)
     expect([await all('windows'), await all('goals')]).toEqual([0, 0])
+  })
+})
+
+describe('found in review', () => {
+  /** Puts someone else's window code on your own group and writes it as yours. */
+  const grab = (db: Firestore, gid: string, code: string, size: number) => {
+    const batch = writeBatch(db)
+    batch.update(doc(db, 'groups', gid), { window: code })
+    batch.set(doc(db, 'windows', code), { gid, groupName: 'G', line: 'Mine', size, at: serverTimestamp() })
+    return batch.commit()
+  }
+
+  test('a window can’t be taken over, or brought back by someone else once closed', async () => {
+    const { ada, eve, gid, group } = await world()
+    const code = await reach.openWindow(ada, await group(), 'We run')
+    const theirs = await groups.createGroup(eve, person('eve'), 'G')
+    await assertFails(grab(eve, theirs, code, 1))
+    await reach.closeWindow(ada, gid, code)
+    await assertFails(grab(eve, theirs, code, 1))
+  })
+
+  test('a missing window document doesn’t stop the group closing', async () => {
+    const { ada, ben, gid, group } = await world()
+    const code = await reach.openWindow(ada, await group(), 'We run')
+    await assertSucceeds(deleteDoc(doc(ada, 'windows', code)))
+    await groups.leaveGroup(ben, 'ben', gid)
+    await assertSucceeds(groups.leaveGroup(ada, 'ada', gid))
+  })
+
+  test('nothing extra can be tucked into a window', async () => {
+    const { ada, group } = await world()
+    const code = await reach.openWindow(ada, await group(), 'We run')
+    await assertFails(updateDoc(doc(ada, 'windows', code), { at: { members: ['ben'] } }))
+  })
+
+  test('joining by invite uses up an approval, so removal still means removal', async () => {
+    const { ada, eve, gid, group } = await world()
+    const code = await reach.openWindow(ada, await group(), 'We run')
+    await reach.askToJoin(eve, person('eve'), (await reach.loadWindow(eve, code))!, code)
+    await reach.approve(ada, gid, 'eve')
+    await join('ada', 'eve', gid)
+    expect(await all(`groups/${gid}/requests`)).toBe(0)
+    await groups.removeMember(ada, gid, 'eve')
+    await assertFails(reach.joinApproved(eve, person('eve'), gid))
+  })
+
+  test('closing a group takes its requests with it', async () => {
+    const { ada, ben, gid, other, group } = await world()
+    await reach.suggest(ben, person('ben'), await group(), person('cat'), other)
+    await groups.leaveGroup(ben, 'ben', gid)
+    await groups.leaveGroup(ada, 'ada', gid)
+    expect(await all(`groups/${gid}/requests`)).toBe(0)
+  })
+
+  test('someone suggested can still ask for themselves', async () => {
+    const { ada, ben, cat, gid, other, group } = await world()
+    await reach.suggest(ben, person('ben'), await group(), person('cat'), other)
+    const code = await reach.openWindow(ada, await group(), 'We run')
+    await assertSucceeds(reach.askToJoin(cat, person('cat'), (await reach.loadWindow(cat, code))!, code))
+    expect(await reach.loadRequest(cat, gid, 'cat')).toMatchObject({ byId: null })
   })
 })

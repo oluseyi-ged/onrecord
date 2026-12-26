@@ -29,7 +29,8 @@ function Ask({ offer, code }: { offer: ShopWindow; code: string }) {
 
   useEffect(() => {
     Promise.all([isMember(db, offer.gid, person.uid), loadRequest(db, offer.gid, person.uid)]).then(
-      ([member, request]) => setState({ member, request }),
+      // A suggestion says nothing until the admin has agreed to it.
+      ([member, found]) => setState({ member, request: found?.byId && !found.approved ? null : found }),
       (e: unknown) => setError(errorMessage(e)),
     )
   }, [offer.gid, person.uid, again])

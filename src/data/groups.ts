@@ -2,6 +2,7 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -185,7 +186,8 @@ export async function joinGroup(db: Firestore, person: Person, invite: Invite | 
   batch.update(groupRef(db, invite.gid), { memberCount: increment(1) })
   batch.update(userRef(db, person.uid), { groupIds: arrayUnion(invite.gid) })
   membershipEntry(db, batch, invite.gid, 'joined', person.uid, person.name)
-  if (invite.code === null) batch.delete(doc(db, 'groups', invite.gid, 'requests', person.uid))
+  // Any request or approval is used up, however they got here.
+  batch.delete(doc(db, 'groups', invite.gid, 'requests', person.uid))
   await batch.commit()
 }
 
@@ -208,10 +210,22 @@ export async function removeMember(db: Firestore, gid: string, uid: string) {
   await batch.commit()
 }
 
+/** Requests to join and goals shared with other groups. */
+async function closeOutside(db: Firestore, gid: string) {
+  const found = await Promise.all([
+    getDocs(collection(db, 'groups', gid, 'requests')),
+    getDocs(query(collection(db, 'goals'), where('gidA', '==', gid))),
+    getDocs(query(collection(db, 'goals'), where('gidB', '==', gid))),
+  ])
+  for (const snap of found) for (const one of snap.docs) await deleteDoc(one.ref)
+}
+
 /** `erasing` is account deletion: no "left" entry, and the plans are removed afterwards. */
 export async function leaveGroup(db: Firestore, uid: string, gid: string, erasing = false) {
   const group = await loadGroup(db, gid)
   if (!group) return
+  // What closes with the last member goes first and one at a time: one batch could look up too many groups.
+  if (group.memberCount === 1) await closeOutside(db, group.id)
   const batch = writeBatch(db)
   batch.delete(memberRef(db, group.id, uid))
   batch.update(userRef(db, uid), { groupIds: arrayRemove(group.id) })
@@ -219,11 +233,7 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string, erasin
   // Read while still a member. Account deletion finds these itself.
   const asks = erasing ? [] : (await getDocs(query(collection(db, 'groups', gid, 'asks'), where('ownerId', '==', uid)))).docs
   if (group.memberCount === 1) {
-    // Its window and shared goals close with it.
     if (group.window) batch.delete(doc(db, 'windows', group.window))
-    for (const side of ['gidA', 'gidB'])
-      for (const goal of (await getDocs(query(collection(db, 'goals'), where(side, '==', gid)))).docs)
-        batch.delete(goal.ref)
     batch.delete(groupRef(db, group.id))
     batch.set(doc(db, 'deletedGroups', group.id), { at: serverTimestamp() })
   } else {
