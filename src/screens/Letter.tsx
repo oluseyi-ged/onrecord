@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { loadDraft, openLetter, saveDraft, sealLetter, showSealed } from '../data/letter'
 import { db, vault } from '../firebase'
+import { Guesses } from './Between'
 import { LETTER_LIMIT, LETTER_OPENS, PRIVACY_NOTE, SEAL_BY } from '../plan'
 import { useMe } from '../session'
 import { Confirm, ErrorText, errorMessage, Loading, TextArea } from '../ui'
@@ -132,6 +133,7 @@ export function Letter() {
           <Link className="link back" to="/">Your 2027</Link>
           <h1 className="display">Sealing has closed.</h1>
           <p>Letters for 2027 could be sealed until 31 January.</p>
+          {now >= LETTER_OPENS && <Guesses />}
         </main>
       )
     return <Draft onSealed={() => setJustSealed(true)} />
@@ -147,6 +149,7 @@ export function Letter() {
         <>
           <ErrorText>{error}</ErrorText>
           <p className="letter-text">{text}</p>
+          <Guesses />
         </>
       ) : (
         <>

@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
-import { countdown, PLAN_LIMITS, YEAR_LOCK } from '../plan'
+import { focusedPlan } from '../data/extras'
+import { countdown, PLAN_LIMITS, YEAR_LOCK, type Plan } from '../plan'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
 import { PlanRow } from './PlanRow'
@@ -7,12 +8,14 @@ import { useNow } from './useNow'
 import { usePlans } from './usePlans'
 
 export function Home() {
-  const { person } = useMe()
+  const { person, profile } = useMe()
   const { plans, error } = usePlans(person.uid)
   const now = useNow(1000)
   const active = plans?.filter((p) => p.status === 'active').length ?? 0
   // A replaced plan shows as a struck line above the one that took its place.
-  const shown = plans?.filter((p) => p.status !== 'changed')
+  const focus = focusedPlan(profile.focus, now)
+  const focused = (p: Plan) => p.id === focus && p.status === 'active'
+  const shown = plans?.filter((p) => p.status !== 'changed').sort((a, b) => Number(focused(b)) - Number(focused(a)))
 
   return (
     <main className="screen">
@@ -37,7 +40,7 @@ export function Home() {
           </div>
         )}
         {shown?.map((plan) => (
-          <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`}
+          <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`} focus={focused(plan)}
             was={plans?.find((p) => p.id === plan.replaces)?.title} />
         ))}
         {!!shown?.length && (

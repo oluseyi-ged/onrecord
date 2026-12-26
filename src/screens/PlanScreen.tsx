@@ -1,6 +1,7 @@
 import { collection, onSnapshot } from 'firebase/firestore'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { focusedPlan, setFocus } from '../data/extras'
 import { act, deletePlan } from '../data/plans'
 import { db } from '../firebase'
 import { fill, isLocked, progressText, saidThen, type Plan, type PlanEvent } from '../plan'
@@ -58,7 +59,7 @@ function line(event: PlanEvent, plan: Plan): string {
 }
 
 function One({ plan }: { plan: Plan }) {
-  const { person } = useMe()
+  const { person, profile } = useMe()
   const navigate = useNavigate()
   const { events, error } = useHistory(person.uid, plan.id)
   const now = useNow()
@@ -69,6 +70,7 @@ function One({ plan }: { plan: Plan }) {
   const locked = isLocked(plan, now)
   const active = plan.status === 'active'
 
+  const focused = focusedPlan(profile.focus, now) === plan.id
   async function remove() {
     await deletePlan(db, person.uid, plan.id)
     setDeleting(true)
@@ -114,6 +116,11 @@ function One({ plan }: { plan: Plan }) {
         {active && (
           <>
             <Link className="btn btn-big" to={`/plans/${plan.id}/update`}>Add an update</Link>
+            <button type="button" className="link" disabled={action.busy}
+              onClick={() => void action.run(() =>
+                setFocus(db, person.uid, focused ? null : plan.id, now, profile.groupIds))}>
+              {focused ? 'Remove from focus' : 'Make this month’s focus'}
+            </button>
             <div className="split">
               {!plan.needsHelp && (
                 <button type="button" className="link" disabled={action.busy}

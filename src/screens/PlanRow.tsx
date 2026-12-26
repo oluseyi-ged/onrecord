@@ -5,7 +5,9 @@ const month = new Intl.DateTimeFormat('en-GB', { month: 'long' })
 export const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
 
 /** A plan as it appears in a list, yours or a friend's. */
-export function PlanRow({ plan, now, to, was }: { plan: Plan; now: number; to?: string; was?: string }) {
+export function PlanRow({ plan, now, to, was, focus }: {
+  plan: Plan; now: number; to?: string; was?: string; focus?: boolean
+}) {
   // A friend's private plan arrives with nothing but its status.
   const hidden = plan.private && plan.title === undefined
   const active = plan.status === 'active'
@@ -21,6 +23,7 @@ export function PlanRow({ plan, now, to, was }: { plan: Plan; now: number; to?: 
       {!hidden && plan.status !== 'dropped' && (
         <span className="fill" style={{ width: `${fill(plan, now)}%` }} aria-hidden="true" />
       )}
+      {focus && <span className="focus-label">This month’s focus</span>}
       {was && <s className="was">{was}</s>}
       {plan.status === 'dropped' ? (
         <>

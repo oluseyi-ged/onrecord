@@ -1,11 +1,13 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
+import { cheer, focusedPlan, shareFocus, type Cheer } from '../data/extras'
 import type { Member } from '../data/groups'
 import { showSealed } from '../data/letter'
 import { db } from '../firebase'
 import { progressText, type Plan, type PlanEvent } from '../plan'
 import { useMe } from '../session'
-import { ErrorText, Loading } from '../ui'
+import { ErrorText, Loading, useAction } from '../ui'
+import { AskBox, GuessBox, Incoming } from './Between'
 import { InvitePanel } from './InvitePanel'
 import { NotInGroup } from './NotInGroup'
 import { day, PlanRow } from './PlanRow'
@@ -27,8 +29,33 @@ const VERBS: Partial<Record<PlanEvent['type'], string>> = {
   changed: 'changed', dropped: 'dropped', revived: 'brought back', done: 'finished',
 }
 
-function Entry({ event, plan, next, name, now }: {
-  event: PlanEvent; plan?: Plan; next?: Plan; name: string; now: number
+/** "I saw this": names, never a number. */
+function Saw({ gid, event, cheers, names }: {
+  gid: string; event: PlanEvent; cheers: Cheer[]; names: Map<string, string>
+}) {
+  const { person } = useMe()
+  const action = useAction()
+  const saw = cheers.filter((c) => c.eventId === event.id)
+  const mine = saw.some((c) => c.ownerId === person.uid)
+  const who = saw.map((c) => (c.ownerId === person.uid ? 'You' : (names.get(c.ownerId) ?? 'Someone')))
+  return (
+    <>
+      {who.length > 0 && (
+        <span className="row-meta">{new Intl.ListFormat('en-GB').format(who)} saw this</span>
+      )}
+      {!mine && event.ownerId !== person.uid && (
+        <button type="button" className="link" disabled={action.busy}
+          onClick={() => void action.run(() => cheer(db, gid, person.uid, event.id))}>
+          Saw it
+        </button>
+      )}
+      <ErrorText>{action.error}</ErrorText>
+    </>
+  )
+}
+
+function Entry({ event, plan, next, name, now, children }: {
+  event: PlanEvent; plan?: Plan; next?: Plan; name: string; now: number; children: ReactNode
 }) {
   const at = when(event.at.toDate(), now)
   if (event.type === 'joined' || event.type === 'left')
@@ -62,6 +89,7 @@ function Entry({ event, plan, next, name, now }: {
       {!hidden && event.type === 'progress' && <span className="row-meta">{progressText(plan, now)}</span>}
       {event.note && <span>{event.note}</span>}
       {event.reason && <span>“{event.reason}”</span>}
+      {children}
     </li>
   )
 }
@@ -70,7 +98,7 @@ export function GroupScreen() {
   const { gid = '' } = useParams()
   const { person, profile } = useMe()
   const { group, members, error } = useGroup(gid)
-  const feed = useFeed(gid)
+  const feed = useFeed(gid, person.uid)
   const now = useNow()
   const [inviting, setInviting] = useState(false)
   const wide = useWide()
@@ -84,6 +112,11 @@ export function GroupScreen() {
   useEffect(() => {
     if (unmarked) showSealed(db, person.uid, [gid], true).catch(() => {})
   }, [unmarked, person.uid, gid])
+
+  const stale = !!mine && (mine.focus ?? null) !== (profile.focus ?? null)
+  useEffect(() => {
+    if (stale) shareFocus(db, person.uid, profile.focus ?? null, [gid]).catch(() => {})
+  }, [stale, profile.focus, person.uid, gid])
 
   if (group === null) return <NotInGroup />
   const problem = error ?? feed.error
@@ -119,6 +152,7 @@ export function GroupScreen() {
       </div>
       <div className="rows">
         {(alone || inviting) && <InvitePanel group={group} />}
+        <Incoming gid={gid} asks={feed.received} names={names} />
         {view === 'latest' ? (
           <ul className="feed">
             {feed.events.length === 0 && <li className="row">Nothing yet.</li>}
@@ -126,24 +160,31 @@ export function GroupScreen() {
               const plan = event.planId ? feed.plans?.get(`${event.ownerId}_${event.planId}`) : undefined
               return (
                 <Entry key={event.id} event={event} now={now} name={names.get(event.ownerId) ?? 'Someone'}
-                  plan={plan} next={feed.plans?.get(`${event.ownerId}_${plan?.replacedBy}`)} />
+                  plan={plan} next={feed.plans?.get(`${event.ownerId}_${plan?.replacedBy}`)}>
+                  <Saw gid={gid} event={event} cheers={feed.cheers} names={names} />
+                </Entry>
               )
             })}
           </ul>
         ) : (
           <ul className="everyone">
             {members.map((member) => {
-              const theirs = plans.filter((p) => p.ownerId === member.uid && p.status !== 'changed')
+              const focus = focusedPlan(member.focus, now)
+              const focused = (p: Plan) => p.id === `${member.uid}_${focus}` && p.status === 'active' && !p.private
+              const theirs = plans
+                .filter((p) => p.ownerId === member.uid && p.status !== 'changed')
+                .sort((a, b) => Number(focused(b)) - Number(focused(a)))
               return (
                 <li key={member.uid} className="member">
                   <div className="member-head">
                     <h2>{member.name}</h2>
                     <span className="row-meta">{roleOf(member)}</span>
+                    {member.uid !== person.uid && <GuessBox gid={gid} subject={member} />}
                   </div>
                   {theirs.length === 0 && <p className="row">No plans here yet.</p>}
                   {theirs.map((plan) => (
                     <Fragment key={plan.id}>
-                      <PlanRow plan={plan} now={now}
+                      <PlanRow plan={plan} now={now} focus={focused(plan)}
                         was={plans.find((p) => p.id === `${plan.ownerId}_${plan.replaces}`)?.title} />
                       {member.uid !== person.uid && !plan.private && plan.status === 'active' && (
                         // Their goal, your own reason: the why is left for you to write.
@@ -151,6 +192,10 @@ export function GroupScreen() {
                           state={{ title: plan.title, type: plan.type, target: plan.target, unit: plan.unit }}>
                           Me too
                         </Link>
+                      )}
+                      {member.uid === person.uid && !plan.private && plan.status === 'active' && !alone && (
+                        <AskBox gid={gid} planId={plan.id.slice(person.uid.length + 1)} members={members}
+                          ask={feed.sent.find((a) => a.id === plan.id)} />
                       )}
                     </Fragment>
                   ))}
