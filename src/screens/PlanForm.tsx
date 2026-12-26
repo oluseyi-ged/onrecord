@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { loadMyGroups, type Group } from '../data/groups'
-import { createPlan, newPlanId, updatePlan } from '../data/plans'
+import { changePlan, createPlan, newPlanId, updatePlan } from '../data/plans'
 import { db } from '../firebase'
 import {
   DEFAULT_FINISH,
@@ -14,9 +14,9 @@ import {
   type PlanType,
 } from '../plan'
 import { useMe } from '../session'
-import { ErrorText, errorCode, errorMessage, Field, Loading, useAction } from '../ui'
+import { ErrorText, errorCode, errorMessage, Field, useAction } from '../ui'
 import { planErrors } from '../validate'
-import { usePlan } from './usePlans'
+import { PlanGate } from './PlanGate'
 
 const TYPES: { value: PlanType; label: string; hint: string }[] = [
   { value: 'number', label: 'Number', hint: 'A target to count towards, like 10 km' },
@@ -45,11 +45,12 @@ function Choice({ type, name, label, hint, checked, disabled, onChange }: {
   )
 }
 
-function Form({ plan }: { plan: Plan | null }) {
+/** `changing` makes a linked new plan out of `plan` instead of editing it. */
+function Form({ plan, changing = false }: { plan: Plan | null; changing?: boolean }) {
   const { person, profile } = useMe()
   const navigate = useNavigate()
-  const locked = plan !== null && isLocked(plan, Date.now())
-  const [id] = useState(() => plan?.id ?? newPlanId(db, person.uid))
+  const locked = !changing && plan !== null && isLocked(plan, Date.now())
+  const [id] = useState(() => (changing ? null : plan?.id) ?? newPlanId(db, person.uid))
   const [title, setTitle] = useState(plan?.title ?? '')
   const [why, setWhy] = useState(plan?.why ?? '')
   const [type, setType] = useState<PlanType>(plan?.type ?? 'number')
@@ -84,7 +85,7 @@ function Form({ plan }: { plan: Plan | null }) {
   const show = (key: keyof typeof errors) => (tried ? errors[key] : undefined)
 
   // Once a group has seen it, it stays open. Once locked, private can only be turned off.
-  const cantHide = plan !== null && !plan.private && (plan.shared || locked)
+  const cantHide = plan !== null && !plan.private && (plan.shared || locked || changing)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -92,7 +93,8 @@ function Form({ plan }: { plan: Plan | null }) {
     if (Object.keys(errors).length) return
     void run(
       async () => {
-        if (plan) await updatePlan(db, person.uid, id, input)
+        if (plan && changing) await changePlan(db, person.uid, plan.id, input, id)
+        else if (plan) await updatePlan(db, person.uid, id, input)
         else await createPlan(db, person.uid, input, id)
         await navigate(`/plans/${id}`, { replace: true })
       },
@@ -111,7 +113,10 @@ function Form({ plan }: { plan: Plan | null }) {
       <Link className="link back" to={plan ? `/plans/${plan.id}` : '/'}>
         {plan ? 'Back' : 'Your 2027'}
       </Link>
-      <h1 className="display">{locked ? 'Who can see it' : plan ? 'Edit your plan' : 'Add a plan'}</h1>
+      <h1 className="display">
+        {changing ? 'Change it' : locked ? 'Who can see it' : plan ? 'Edit your plan' : 'Add a plan'}
+      </h1>
+      {changing && <p>Your old plan stays on record as changed, and your friends will see the new one.</p>}
       <form className="stack" onSubmit={submit} noValidate>
         {!locked && (
           <>
@@ -156,7 +161,7 @@ function Form({ plan }: { plan: Plan | null }) {
             <legend>Show it to (up to {PLAN_LIMITS.groups})</legend>
             {groups.map((group) => {
               const on = groupIds.includes(group.id)
-              const stuck = locked && !!plan?.groupIds.includes(group.id)
+              const stuck = (locked || changing) && !!plan?.groupIds.includes(group.id)
               return (
                 <Choice key={group.id} type="checkbox" name="groups" label={group.name} checked={on}
                   disabled={stuck || (!on && groupIds.length >= PLAN_LIMITS.groups)}
@@ -173,23 +178,26 @@ function Form({ plan }: { plan: Plan | null }) {
         {isPrivate && <p>{PRIVACY_NOTE}</p>}
         <ErrorText>{error}</ErrorText>
         <button className="btn btn-big" disabled={busy || !groups}>
-          {plan ? 'Save' : 'Add plan'}
+          {changing ? 'Change my plan' : plan ? 'Save' : 'Add plan'}
         </button>
       </form>
     </main>
   )
 }
 
-export function PlanForm() {
+export function PlanForm({ change = false }: { change?: boolean }) {
   const { planId } = useParams()
-  return planId ? <Edit planId={planId} /> : <Form plan={null} />
-}
-
-function Edit({ planId }: { planId: string }) {
-  const { person } = useMe()
-  const { plan, error } = usePlan(person.uid, planId)
-  if (error) return <main className="screen pad"><ErrorText>{error}</ErrorText></main>
-  if (plan === undefined) return <Loading />
-  if (plan === null) return <main className="screen pad"><p>That plan isn’t here.</p><Link className="btn" to="/">Your 2027</Link></main>
-  return <Form plan={plan} />
+  if (!planId) return <Form plan={null} />
+  return (
+    <PlanGate>
+      {(plan) => (change && plan.status !== 'active' ? (
+        <main className="screen pad">
+          <p>Only an active plan can be changed.</p>
+          <Link className="btn" to={`/plans/${plan.id}`}>Back</Link>
+        </main>
+      ) : (
+        <Form plan={plan} changing={change} />
+      ))}
+    </PlanGate>
+  )
 }

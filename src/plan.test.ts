@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore'
 import { expect, test } from 'vitest'
-import { countdown, fill, isLocked, liveliness, progressText, weeksSoFar, YEAR_LOCK } from './plan'
+import { countdown, fill, isLocked, liveliness, openWeeks, progressText, weeksSoFar, YEAR_LOCK } from './plan'
 
 const at = (iso: string) => Date.parse(iso)
 const plan = (createdAt: string, replaces: string | null = null) => ({
@@ -41,4 +41,11 @@ test('countdown', () => {
   expect(countdown(2_532_000)).toBe('00:42:12')
   expect(countdown(5 * 86_400_000 + 1000)).toBe('5d 00:00:01')
   expect(countdown(-1)).toBe('00:00:00')
+})
+
+test('only the last two weeks can be ticked, from 4 January', () => {
+  const ids = (iso: string) => openWeeks(at(iso)).map((w) => w.id)
+  expect(ids('2027-01-03T12:00:00Z')).toEqual([])
+  expect(ids('2027-01-05T12:00:00Z')).toEqual(['week-2027-01-04'])
+  expect(ids('2027-01-20T12:00:00Z')).toEqual(['week-2027-01-11', 'week-2027-01-18'])
 })

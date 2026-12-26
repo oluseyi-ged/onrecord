@@ -12,6 +12,7 @@ async function createAccount(page: Page, name: string) {
 }
 
 test('two people on two phones end up in the same group', async ({ browser }) => {
+  test.setTimeout(90_000)
   const ada = await (await browser.newContext()).newPage()
   const ben = await (await browser.newContext()).newPage()
   const problems: string[] = []
@@ -32,8 +33,10 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await expect(ben.getByText('Ada invited you')).toBeVisible()
   await createAccount(ben, 'Ben')
   await ben.getByRole('button', { name: 'Join group' }).click()
-  await expect(ben.getByRole('listitem')).toHaveText([/Ada/, /Ben/])
-  await expect(ada.getByRole('listitem')).toHaveText([/Ada/, /Ben/])
+  await ben.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await expect(ben.getByRole('heading', { level: 2 })).toHaveText(['Ada', 'Ben'])
+  await expect(ada.getByRole('heading', { level: 2 })).toHaveText(['Ada', 'Ben'])
 
   // Ben adds a plan for the group and a private one.
   await ben.getByRole('link', { name: 'Friends' }).click()
@@ -64,6 +67,60 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByRole('button', { name: 'Delete plan' }).click()
   await expect(ben.getByRole('link', { name: /Run a 12k/ })).toBeVisible()
   await expect(ben.getByText('A secret thing')).toBeHidden()
+
+  // Update, ask for help, drop, bring back, and Ada sees it happen.
+  await ben.getByRole('link', { name: /Run a 12k/ }).click()
+  await ben.getByRole('link', { name: 'Add an update' }).click()
+  await ben.getByLabel(/Where are you now/).fill('8')
+  await ben.getByLabel('Note (optional)').fill('Legs are dead.')
+  await ben.getByRole('button', { name: 'Add update' }).click()
+  await expect(ben.getByText('8 of 10 km. Legs are dead.')).toBeVisible()
+  await ben.getByRole('button', { name: 'Ask for help' }).click()
+  await expect(ben.getByText('Asked for help.', { exact: true })).toBeVisible()
+  await ben.getByRole('link', { name: 'Drop it' }).click()
+  await ben.getByRole('button', { name: 'Drop it on record' }).click()
+  await expect(ben.getByText('Write at least 3 characters.')).toBeVisible()
+  await ben.getByLabel('What happened?').fill('Work is mad this month.')
+  await ben.getByRole('button', { name: 'Drop it on record' }).click()
+  await expect(ben.getByText('Thanks for being honest about it.')).toBeVisible()
+  await ada.getByRole('button', { name: 'Latest' }).click()
+  await expect(ada.getByText('Ben dropped a plan, today')).toBeVisible()
+  await expect(ada.getByText('“Work is mad this month.”')).toBeVisible()
+  await expect(ada.getByText('A secret thing')).toBeHidden()
+  await ben.getByRole('button', { name: 'Bring it back' }).click()
+  await expect(ada.getByText('Ben brought back a plan, today')).toBeVisible()
+
+  // Done, and a fresh plan shows the other ways in.
+  await ben.goto('/plans/new')
+  await ben.getByLabel('Plan', { exact: true }).fill('Learn to swim')
+  await ben.getByLabel('Simple').check()
+  await ben.getByLabel('The usual four').check()
+  await ben.getByRole('button', { name: 'Add plan' }).click()
+  await ben.getByRole('heading', { name: 'Learn to swim' }).waitFor()
+  // "Change it" is offered once locked; the address works before then.
+  await ben.goto(`${ben.url()}/change`)
+  await ben.getByLabel('Plan', { exact: true }).fill('Swim one length')
+  await ben.getByRole('button', { name: 'Change my plan' }).click()
+  await ben.getByRole('heading', { name: 'Swim one length' }).waitFor()
+  await ada.getByRole('button', { name: 'Latest' }).click()
+  await expect(ada.getByText('Ben changed a plan, today')).toBeVisible()
+  await expect(ada.getByText('Swim one length')).toHaveCount(1)
+  await ben.getByRole('link', { name: 'Your 2027' }).click()
+  await expect(ben.locator('s', { hasText: 'Learn to swim' })).toBeVisible()
+  await ben.getByRole('link', { name: /Swim one length/ }).click()
+  await ben.getByRole('button', { name: 'Mark as done' }).click()
+  await ben.getByRole('button', { name: 'Mark as done' }).click()
+  await expect(ben.getByText('Done.', { exact: true })).toBeVisible()
+
+  // Seal a letter. It can't be read again.
+  await ben.goto('/letter')
+  await ben.getByLabel('Your letter').fill('Did you do it?')
+  await ben.getByRole('button', { name: 'Seal it' }).click()
+  await ben.getByRole('button', { name: 'Seal my letter' }).click()
+  await expect(ben.getByText('days until you can open it')).toBeVisible()
+  await expect(ben.getByText('Did you do it?')).toBeHidden()
+  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await expect(ada.getByText('letter sealed')).toBeVisible()
   await ben.goto(ada.url())
 
   await ada.getByRole('link', { name: 'Group settings' }).click()

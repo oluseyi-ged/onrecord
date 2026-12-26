@@ -11,6 +11,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -216,6 +217,59 @@ describe('the record', () => {
       { type: 'joined', at: serverTimestamp(), ownerId: 'ada', name: 'ada' }))
     await assertFails(setDoc(doc(ada, 'groups', gid, 'events', 'y'),
       { type: 'left', at: serverTimestamp(), ownerId: 'ada', name: 'ada' }))
+  })
+
+  test('a status change cannot skip the group history', async () => {
+    const { ada, gid, id } = await setup()
+    const batch = writeBatch(ada)
+    const patch = { status: 'dropped', reason: 'No time', needsHelp: false, statusChangedAt: serverTimestamp(), lastEventId: 'e1' }
+    batch.update(doc(ada, 'users/ada/plans', id), patch)
+    batch.set(doc(ada, 'users/ada/plans', id, 'events', 'e1'),
+      { type: 'dropped', reason: 'No time', at: serverTimestamp(), ownerId: 'ada' })
+    batch.set(doc(ada, 'groups', gid, 'plans', `ada_${id}`), plans.groupCopy({
+      ...(await read(`users/ada/plans/${id}`)), ...patch,
+    } as unknown as Parameters<typeof plans.groupCopy>[0]))
+    await assertFails(batch.commit())
+  })
+
+  test('someone removed from a group cannot post into it', async () => {
+    const { ada, gid } = await setup()
+    const ben = await signUp('ben')
+    const { code } = await groups.createInvite(ada, person('ada'), gid)
+    await groups.joinGroup(ben, person('ben'), (await groups.loadInvite(ben, code))!)
+    const id = await plans.createPlan(ben, 'ben', input({ groupIds: [gid] }))
+    await groups.removeMember(ada, gid, 'ben')
+    const batch = writeBatch(ben)
+    batch.update(doc(ben, 'users/ben/plans', id), { needsHelp: false, lastUpdateAt: serverTimestamp(), lastEventId: 'n1' })
+    batch.set(doc(ben, 'users/ben/plans', id, 'events', 'n1'),
+      { type: 'note', note: 'From outside', at: serverTimestamp(), ownerId: 'ben' })
+    batch.set(doc(ben, 'groups', gid, 'events', `ben_${id}_n1`),
+      { type: 'note', note: 'From outside', at: serverTimestamp(), ownerId: 'ben', planId: id })
+    await assertFails(batch.commit())
+    await assertSucceeds(plans.act(ben, 'ben', id, drop))
+  })
+
+  test('words must be visible', async () => {
+    const { ada, id } = await setup()
+    await assertFails(plans.act(ada, 'ada', id, { type: 'dropped', reason: '\u200b\u200b\u200b' }))
+  })
+
+  test('a leaver cannot take the name of a future entry', async () => {
+    const { ada, gid, id } = await setup()
+    const ben = await signUp('ben')
+    const { code } = await groups.createInvite(ada, person('ada'), gid)
+    await groups.joinGroup(ben, person('ben'), (await groups.loadInvite(ben, code))!)
+    const leave = (entryId: string) => {
+      const batch = writeBatch(ben)
+      batch.delete(doc(ben, 'groups', gid, 'members', 'ben'))
+      batch.update(doc(ben, 'users/ben'), { groupIds: [] })
+      batch.update(doc(ben, 'groups', gid), { memberCount: increment(-1), lastRemoved: 'ben' })
+      batch.set(doc(ben, 'groups', gid, 'events', entryId),
+        { type: 'left', at: serverTimestamp(), ownerId: 'ben', name: 'ben' })
+      return batch.commit()
+    }
+    await assertFails(leave(`ada_${id}_week-2027-01-04`))
+    await assertSucceeds(leave('a'.repeat(20)))
   })
 
   test('joining and leaving are recorded', async () => {

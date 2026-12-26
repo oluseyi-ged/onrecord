@@ -36,7 +36,7 @@ export function LockIn() {
         </p>
       </div>
       <ul className="lock-list">
-        {plans.map((plan) => (
+        {plans.filter((p) => p.status === 'active').map((plan) => (
           <li key={plan.id}>
             <span>{plan.title}</span>
             {!locked && (

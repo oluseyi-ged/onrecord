@@ -1,63 +1,136 @@
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { deletePlan } from '../data/plans'
+import { collection, onSnapshot } from 'firebase/firestore'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { act, deletePlan } from '../data/plans'
 import { db } from '../firebase'
-import { fill, isLocked, progressText } from '../plan'
+import { fill, isLocked, progressText, type Plan, type PlanEvent } from '../plan'
 import { useMe } from '../session'
-import { Confirm, ErrorText, Loading } from '../ui'
+import { Confirm, ErrorText, errorMessage, Loading, useAction } from '../ui'
+import { PlanGate } from './PlanGate'
+import { day } from './PlanRow'
 import { useNow } from './useNow'
-import { usePlan } from './usePlans'
 
 const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const finish = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 
-export function PlanScreen() {
-  const { planId = '' } = useParams()
+function useHistory(uid: string, planId: string) {
+  const [events, setEvents] = useState<PlanEvent[]>()
+  const [error, setError] = useState<string | null>(null)
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, 'users', uid, 'plans', planId, 'events'),
+        (snap) =>
+          setEvents(
+            snap.docs
+              .map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }) as PlanEvent)
+              .sort((a, b) => b.at.toMillis() - a.at.toMillis()),
+          ),
+        (e) => setError(errorMessage(e)),
+      ),
+    [uid, planId],
+  )
+  return { events, error }
+}
+
+function line(event: PlanEvent, plan: Plan): string {
+  const quoted = (text?: string) => (text ? ` “${text}”` : '')
+  switch (event.type) {
+    case 'created':
+      return `${plan.replaces ? 'Added as a change.' : 'Added.'}${quoted(plan.why)}`
+    case 'progress':
+      return plan.type === 'weekly'
+        ? [`Ticked the week of ${day.format(new Date(event.id.slice(5)))}.`, event.note].filter(Boolean).join(' ')
+        : [`${progressText({ ...plan, current: event.current ?? 0 }, 0)}.`, event.note].filter(Boolean).join(' ')
+    case 'note':
+      return event.note ?? ''
+    case 'help':
+      return 'Asked for help.'
+    case 'changed':
+      return 'Changed it.'
+    case 'dropped':
+      return `Dropped.${quoted(event.reason)}`
+    case 'revived':
+      return 'Brought it back.'
+    default:
+      return 'Done.'
+  }
+}
+
+function One({ plan }: { plan: Plan }) {
   const { person } = useMe()
   const navigate = useNavigate()
-  const { plan, error } = usePlan(person.uid, planId)
+  const { events, error } = useHistory(person.uid, plan.id)
   const now = useNow()
   const [deleting, setDeleting] = useState(false)
-
-  if (error) return <main className="screen pad"><ErrorText>{error}</ErrorText></main>
-  if (plan === undefined || deleting) return <Loading />
-  if (plan === null)
-    return (
-      <main className="screen pad">
-        <p>That plan isn’t here.</p>
-        <Link className="btn" to="/">Your 2027</Link>
-      </main>
-    )
+  const action = useAction()
   const locked = isLocked(plan, now)
+  const active = plan.status === 'active'
 
   async function remove() {
-    await deletePlan(db, person.uid, planId)
+    await deletePlan(db, person.uid, plan.id)
     setDeleting(true)
     await navigate('/', { replace: true })
   }
+  if (deleting) return <Loading />
 
   return (
     <main className="screen">
       <header className="plan-head">
-        <span className="fill" style={{ width: `${fill(plan, now)}%` }} aria-hidden="true" />
+        {plan.status !== 'dropped' && (
+          <span className="fill" style={{ width: `${fill(plan, now)}%` }} aria-hidden="true" />
+        )}
         <Link className="link" to="/">
           Your 2027
         </Link>
-        <h1>{plan.title}</h1>
+        <h1>{plan.status === 'dropped' ? <s className="dropped">{plan.title}</s> : plan.title}</h1>
         <p>
-          <span>{progressText(plan, now)}</span>
+          <span>
+            {plan.status === 'active' ? progressText(plan, now)
+              : { done: 'Done', dropped: 'Dropped', changed: 'Changed' }[plan.status]}
+          </span>
           <span>By {finish.format(new Date(plan.finishBy))}</span>
         </p>
       </header>
       <div className="history">
-        <div className="entry">
-          <span className="entry-date">{short.format(plan.createdAt.toDate())}</span>
-          <span>Added.{plan.why && ` “${plan.why}”`}</span>
-        </div>
+        <ErrorText>{error}</ErrorText>
+        {events?.map((event) => (
+          <div key={event.id} className="entry">
+            <span className="entry-date">{short.format(event.at.toDate())}</span>
+            <span>{line(event, plan)}</span>
+          </div>
+        ))}
+        {plan.needsHelp && active && <p className="hint">Your groups can see you asked for help.</p>}
         {plan.private && <p className="hint">Private. Friends can’t see what this is.</p>}
       </div>
       <div className="actions">
-        <Link className="btn btn-big" to={`/plans/${plan.id}/edit`}>
+        <ErrorText>{action.error}</ErrorText>
+        {active && (
+          <>
+            <Link className="btn btn-big" to={`/plans/${plan.id}/update`}>Add an update</Link>
+            <div className="split">
+              {!plan.needsHelp && (
+                <button type="button" className="link" disabled={action.busy}
+                  onClick={() => void action.run(() => act(db, person.uid, plan.id, { type: 'help' }))}>
+                  Ask for help
+                </button>
+              )}
+              {locked && <Link className="link" to={`/plans/${plan.id}/change`}>Change it</Link>}
+              <Link className="link" to={`/plans/${plan.id}/drop`}>Drop it</Link>
+            </div>
+            <Confirm label="Mark as done" action="Mark as done"
+              question="This finishes the plan. It stays on your record as done."
+              onConfirm={() => act(db, person.uid, plan.id, { type: 'done' })} />
+          </>
+        )}
+        {plan.status === 'dropped' && (
+          <button type="button" className="btn btn-big btn-sage" disabled={action.busy}
+            onClick={() => void action.run(() => act(db, person.uid, plan.id, { type: 'revived' }))}>
+            Bring it back
+          </button>
+        )}
+        {plan.replacedBy && <Link className="btn" to={`/plans/${plan.replacedBy}`}>See the new plan</Link>}
+        <Link className="link" to={`/plans/${plan.id}/edit`}>
           {locked ? 'Who can see it' : 'Edit'}
         </Link>
         {!locked && (
@@ -68,3 +141,5 @@ export function PlanScreen() {
     </main>
   )
 }
+
+export const PlanScreen = () => <PlanGate>{(plan) => <One plan={plan} />}</PlanGate>

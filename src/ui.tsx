@@ -62,6 +62,21 @@ export function Field({
   )
 }
 
+export function TextArea({
+  label,
+  id,
+  error,
+  ...input
+}: { label: string; id: string; error?: string | null } & React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} {...input} />
+      <ErrorText id={`${id}-error`}>{error}</ErrorText>
+    </div>
+  )
+}
+
 export const Loading = () => (
   <main className="screen pad">
     <p role="status">Loading…</p>

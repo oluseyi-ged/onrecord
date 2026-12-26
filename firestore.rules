@@ -43,7 +43,11 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/$(eventId);
     }
     function letterPath(uid) { return /databases/$(database)/documents/letters/$(uid + '_2027'); }
-    function validNote(note) { return validText(note, 280) || (note is string && note.size() <= 280 && note.matches('(?s)^\\S.*\\S$')); }
+    // Like validText, but across lines.
+    function validNote(note) {
+      return note is string && note.size() <= 280
+        && note.matches('(?s)^\\S(.*\\S)?$') && note.matches('(?s).*[\\p{L}\\p{N}\\p{P}\\p{S}].*');
+    }
     function validLetter(text) { return text is string && text.size() <= 5000 && text.matches('(?s).*\\S.*'); }
     function copyPath(gid, uid, planId) {
       return /databases/$(database)/documents/groups/$(gid)/plans/$(uid + '_' + planId);
@@ -451,7 +455,11 @@ service cloud.firestore {
         && copyId.split('_').size() == 2
         && copyId.split('_')[0] == request.auth.uid
         && gid in getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data.groupIds
-        && matchesPlan(request.resource.data, getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data);
+        && matchesPlan(request.resource.data, getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data)
+        // A change of status reaches the group's history, not only the copy.
+        && (request.resource.data.statusChangedAt != request.time
+            || existsAfter(/databases/$(database)/documents/groups/$(gid)/events/$(copyId + '_'
+                 + getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data.lastEventId)));
 
       // Yours goes when you take the plan or yourself out. The admin's removal takes it too.
       allow delete: if signedIn()
@@ -473,7 +481,9 @@ service cloud.firestore {
 
       function aboutMembership() {
         let mine = memberPath(gid, request.auth.uid);
-        return request.resource.data.keys().hasOnly(['type', 'at', 'ownerId', 'name'])
+        // An id without underscores can't sit where a plan's entry is going to be.
+        return eventId.matches('^[A-Za-z0-9]{20}$')
+          && request.resource.data.keys().hasOnly(['type', 'at', 'ownerId', 'name'])
           && request.resource.data.name == get(userPath(request.auth.uid)).data.name
           && (request.resource.data.type == 'joined'
                 ? !exists(mine) && existsAfter(mine)
@@ -486,6 +496,7 @@ service cloud.firestore {
           && eventId == request.auth.uid + '_' + e.planId + '_' + plan.lastEventId
           && !exists(eventPath(request.auth.uid, e.planId, plan.lastEventId))
           && gid in plan.groupIds
+          && existsAfter(memberPath(gid, request.auth.uid))
           && e.type == source.type
           && (plan.private
                 // A private plan shows only that its status changed.

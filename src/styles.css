@@ -134,6 +134,16 @@ h2 { font-size: 20px; font-weight: 750; }
 
 .field { display: flex; flex-direction: column; gap: 8px; }
 .field label { font-size: 16px; font-weight: 700; }
+.field textarea {
+  width: 100%;
+  padding: 14px;
+  border: var(--line);
+  border-radius: 0;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
 .field input {
   width: 100%;
   min-height: 56px;
@@ -248,4 +258,59 @@ fieldset .choice:last-child, form > .choice { border-bottom: var(--line); }
 
 @media (prefers-reduced-motion: reduce) {
   .fill { transition: none; }
+}
+
+/* A strike stays readable, and the status is always written too. */
+s { text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+s.dropped { text-decoration-thickness: 4px; }
+.was { font-size: 17px; text-decoration-thickness: 2px; }
+.quote { display: flex; flex-direction: column; font-size: 15px; line-height: 20px; }
+.contents { display: contents; }
+.btn-sage, .btn-sage:hover { background: var(--sage); color: var(--ink); }
+button:disabled.btn-record { opacity: 0.6; }
+
+/* Drop */
+.drop { justify-content: space-between; }
+.drop-title { font-size: clamp(52px, 20vw, 92px); font-stretch: 82%; }
+.drop-title .strike { text-decoration-thickness: 0.14em; }
+.drop-title .draw {
+  text-decoration: none;
+  background: linear-gradient(var(--red), var(--red)) left 58% / 100% 0.14em no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  animation: strike 0.5s cubic-bezier(0.65, 0, 0.2, 1) both;
+}
+@keyframes strike { from { background-size: 0 0.14em; } }
+.big { font-size: 26px; line-height: 33px; font-weight: 750; }
+.said { font-weight: 700; }
+
+/* Letter */
+.letter { justify-content: space-between; }
+.envelope { width: 100%; height: auto; }
+.wax { transform-box: fill-box; transform-origin: center; }
+.wax.press { animation: press 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+@keyframes press { from { transform: scale(1.5); opacity: 0; } }
+.days { display: flex; align-items: flex-end; gap: 14px; font-size: 20px; line-height: 25px; font-weight: 650; }
+.days span { font-size: 104px; line-height: 84px; font-weight: 900; font-stretch: 78%; letter-spacing: -0.03em; }
+.letter-text { white-space: pre-wrap; }
+
+/* Group */
+.tabs { display: flex; gap: 24px; padding: 0 var(--side); border-top: var(--line); }
+.tabs button {
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  border-bottom: 4px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font: 650 17px 'Archivo Variable', system-ui, sans-serif;
+  cursor: pointer;
+}
+.tabs button[aria-pressed='true'] { border-bottom-color: var(--ink); font-weight: 850; }
+.feed .row:last-child { border-bottom: var(--line); }
+.entry-title { font-size: 24px; line-height: 28px; font-weight: 800; font-stretch: 95%; }
+.member-head { padding: 20px var(--side) 12px; border-top: var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .drop-title .draw, .wax.press { animation: none; }
 }

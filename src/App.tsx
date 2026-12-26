@@ -5,12 +5,15 @@ import { Friends } from './screens/Friends'
 import { Home } from './screens/Home'
 import { Join } from './screens/Join'
 import { NameStep } from './screens/NameStep'
+import { DropScreen } from './screens/DropScreen'
+import { Letter } from './screens/Letter'
 import { LockIn } from './screens/LockIn'
 import { NewGroup } from './screens/NewGroup'
 import { PlanForm } from './screens/PlanForm'
 import { PlanScreen } from './screens/PlanScreen'
 import { Settings } from './screens/Settings'
 import { SignIn } from './screens/SignIn'
+import { UpdateScreen } from './screens/UpdateScreen'
 import { useSession } from './session'
 import { ErrorText, Loading } from './ui'
 
@@ -34,6 +37,10 @@ export function App() {
           <Route path="/plans/new" element={<PlanForm />} />
           <Route path="/plans/:planId" element={<PlanScreen />} />
           <Route path="/plans/:planId/edit" element={<PlanForm />} />
+          <Route path="/plans/:planId/change" element={<PlanForm change />} />
+          <Route path="/plans/:planId/update" element={<UpdateScreen />} />
+          <Route path="/plans/:planId/drop" element={<DropScreen />} />
+          <Route path="/letter" element={<Letter />} />
           <Route path="/lock-in" element={<LockIn />} />
           <Route path="/friends" element={<Friends />} />
           <Route path="/groups/new" element={<NewGroup />} />

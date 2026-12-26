@@ -2,6 +2,7 @@ import { signOut } from 'firebase/auth'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { renameSelf } from '../data/groups'
+import { setHideSeal, showSealed } from '../data/letter'
 import { auth, db } from '../firebase'
 import { PRIVACY_NOTE } from '../plan'
 import { useMe } from '../session'
@@ -13,6 +14,7 @@ export function Settings() {
   const [name, setName] = useState(profile.name)
   const [saved, setSaved] = useState(false)
   const { busy, error, run } = useAction()
+  const seal = useAction()
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -38,6 +40,20 @@ export function Settings() {
           <ErrorText>{error}</ErrorText>
           <button className="btn" disabled={busy}>{saved ? 'Saved' : 'Save name'}</button>
         </form>
+        <div className="row">
+          <label className="choice">
+            <input type="checkbox" checked={!profile.hideSeal} disabled={seal.busy}
+              onChange={(e) => {
+                const show = e.target.checked
+                void seal.run(async () => {
+                  await setHideSeal(db, person.uid, !show)
+                  if (profile.sealedAt) await showSealed(db, person.uid, profile.groupIds, show)
+                })
+              }} />
+            <span>Let friends see that I’ve sealed a letter</span>
+          </label>
+          <ErrorText>{seal.error}</ErrorText>
+        </div>
         <p className="row">{PRIVACY_NOTE}</p>
         <div className="row">
           <button type="button" className="link" onClick={() => void signOut(auth)}>
