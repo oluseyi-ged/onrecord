@@ -11,6 +11,7 @@ import { AskBox, GuessBox, Incoming } from './Between'
 import { InvitePanel } from './InvitePanel'
 import { NotInGroup } from './NotInGroup'
 import { day, PlanRow } from './PlanRow'
+import { GroupReach } from './Reaching'
 import { useFeed } from './useFeed'
 import { useGroup } from './useGroup'
 import { useWide } from './useMedia'
@@ -152,6 +153,7 @@ export function GroupScreen() {
       </div>
       <div className="rows">
         {(alone || inviting) && <InvitePanel group={group} />}
+        <GroupReach group={group} now={now} />
         <Incoming gid={gid} asks={feed.received.filter((a) =>
           // Gone once its plan is closed or out of the group, its date has passed, or you said no.
           feed.plans?.get(a.id)?.status === 'active' && a.by >= lagosDay(now) && a.answer !== 'no')} names={names} />

@@ -6,6 +6,7 @@ import { useMe } from '../session'
 import { Confirm, ErrorText, Field, Loading, useAction } from '../ui'
 import { groupNameError, LIMITS } from '../validate'
 import { NotInGroup } from './NotInGroup'
+import { ReachSettings } from './Reaching'
 import { useGroup } from './useGroup'
 
 function Rename({ group }: { group: Group }) {
@@ -59,6 +60,7 @@ export function GroupSettings() {
       </header>
       <div className="rows">
         {admin && <Rename group={group} />}
+        <ReachSettings group={group} members={members} />
         {admin && (
           <div className="row">
             <Confirm label="Turn off invite links" action="Turn them off"

@@ -11,6 +11,7 @@ import { LockIn } from './screens/LockIn'
 import { NewGroup } from './screens/NewGroup'
 import { PlanForm } from './screens/PlanForm'
 import { PlanScreen } from './screens/PlanScreen'
+import { GoalPage, WindowPage } from './screens/Reached'
 import { Settings } from './screens/Settings'
 import { SignIn } from './screens/SignIn'
 import { UpdateScreen } from './screens/UpdateScreen'
@@ -38,6 +39,7 @@ export function App() {
       {!online && <p className="offline" role="status">You’re offline. Showing what was last loaded.</p>}
       <Routes>
         <Route path="/join/:code" element={<Join />} />
+        <Route path="/w/:code" element={<WindowPage />} />
         <Route element={<SignedIn />}>
           <Route path="/" element={<Home />} />
           <Route path="/plans/new" element={<PlanForm />} />
@@ -50,6 +52,7 @@ export function App() {
           <Route path="/letter" element={<Letter />} />
           <Route path="/lock-in" element={<LockIn />} />
           <Route path="/friends" element={<Friends />} />
+          <Route path="/goal/:code" element={<GoalPage />} />
           <Route path="/groups/new" element={<NewGroup />} />
           <Route path="/g/:gid" element={<GroupScreen />} />
           <Route path="/g/:gid/settings" element={<GroupSettings />} />

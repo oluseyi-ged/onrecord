@@ -5,6 +5,7 @@ import { db } from '../firebase'
 import { useMe } from '../session'
 import { ErrorText, errorMessage } from '../ui'
 import { LIMITS } from '../validate'
+import { MyRequests } from './Reached'
 
 export function Friends() {
   const { person, profile } = useMe()
@@ -34,6 +35,7 @@ export function Friends() {
       <div className="rows">
         {error && <div className="row"><ErrorText>{error}</ErrorText></div>}
         {!groups && !error && <p className="row" role="status">Loading…</p>}
+        <MyRequests />
         {groups?.length === 0 && (
           <div className="empty">
             <p>Plans are easier with friends.</p>
