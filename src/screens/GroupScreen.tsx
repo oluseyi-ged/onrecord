@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Member } from '../data/groups'
 import { showSealed } from '../data/letter'
@@ -55,7 +55,9 @@ function Entry({ event, plan, next, name, now }: {
         ) : event.type === 'dropped' ? (
           <s className="entry-title dropped">{plan.title}</s>
         ) : (
-          <span className="entry-title">{plan.title}</span>
+          <span className="entry-title">
+            <span className={event.type === 'revived' ? 'lift' : undefined}>{plan.title}</span>
+          </span>
         ))}
       {!hidden && event.type === 'progress' && <span className="row-meta">{progressText(plan, now)}</span>}
       {event.note && <span>{event.note}</span>}
@@ -140,8 +142,17 @@ export function GroupScreen() {
                   </div>
                   {theirs.length === 0 && <p className="row">No plans here yet.</p>}
                   {theirs.map((plan) => (
-                    <PlanRow key={plan.id} plan={plan} now={now}
-                      was={plans.find((p) => p.id === `${plan.ownerId}_${plan.replaces}`)?.title} />
+                    <Fragment key={plan.id}>
+                      <PlanRow plan={plan} now={now}
+                        was={plans.find((p) => p.id === `${plan.ownerId}_${plan.replaces}`)?.title} />
+                      {member.uid !== person.uid && !plan.private && plan.status === 'active' && (
+                        // Their goal, your own reason: the why is left for you to write.
+                        <Link className="link me-too" to="/plans/new" aria-label={`Me too: ${plan.title}`}
+                          state={{ title: plan.title, type: plan.type, target: plan.target, unit: plan.unit }}>
+                          Me too
+                        </Link>
+                      )}
+                    </Fragment>
                   ))}
                 </li>
               )

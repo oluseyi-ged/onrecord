@@ -17,6 +17,7 @@ import { UpdateScreen } from './screens/UpdateScreen'
 import { useSession } from './session'
 import { Deleting } from './screens/Deleting'
 import { useOnline } from './screens/useMedia'
+import { Wall } from './screens/Wall'
 import { ErrorText, Loading } from './ui'
 
 /** Keeps the address while signing in, so people land where they were going. */
@@ -45,6 +46,7 @@ export function App() {
           <Route path="/plans/:planId/change" element={<PlanForm change />} />
           <Route path="/plans/:planId/update" element={<UpdateScreen />} />
           <Route path="/plans/:planId/drop" element={<DropScreen />} />
+          <Route path="/wall" element={<Wall />} />
           <Route path="/letter" element={<Letter />} />
           <Route path="/lock-in" element={<LockIn />} />
           <Route path="/friends" element={<Friends />} />

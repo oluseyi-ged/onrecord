@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { fill, lastSeenText, liveliness, progressText, type Plan } from '../plan'
+import { fill, lastSeenText, liveliness, progressText, saidThen, type Plan } from '../plan'
 
 const month = new Intl.DateTimeFormat('en-GB', { month: 'long' })
 export const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
@@ -13,6 +13,8 @@ export function PlanRow({ plan, now, to, was }: { plan: Plan; now: number; to?: 
   const tier = active && !hidden ? liveliness(updated, now) : 0
   const title = hidden ? 'A private plan' : plan.title
   const changedOn = plan.statusChangedAt.toDate()
+  // `to` is only set on your own list.
+  const said = to && !hidden ? saidThen(plan, now) : null
 
   const body = (
     <>
@@ -31,6 +33,7 @@ export function PlanRow({ plan, now, to, was }: { plan: Plan; now: number; to?: 
       ) : (
         <>
           <span className="plan-title">{title}</span>
+          {said && <span className="quote">{said}</span>}
           <span className="plan-meta">
             <span>
               {plan.status === 'done' ? 'Done' : hidden ? 'Active' : progressText(plan, now)}

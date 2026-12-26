@@ -17,6 +17,7 @@ function Drop({ plan }: { plan: Plan }) {
   const [reason, setReason] = useState('')
   const [tried, setTried] = useState(false)
   const [justDropped, setJustDropped] = useState(false)
+  const [revived, setRevived] = useState(false)
   const { busy, error, run } = useAction()
   const dropped = plan.status === 'dropped'
   const short = reason.trim().length < PLAN_LIMITS.reasonMin
@@ -36,7 +37,8 @@ function Drop({ plan }: { plan: Plan }) {
         Back
       </Link>
       <h1 className="display drop-title">
-        {dropped ? <s className={justDropped ? 'strike draw' : 'strike'}>{plan.title}</s> : plan.title}
+        {dropped ? <s className={justDropped ? 'strike draw' : 'strike'}>{plan.title}</s>
+          : <span className={revived ? 'lift' : undefined}>{plan.title}</span>}
       </h1>
       {dropped ? (
         <>
@@ -50,7 +52,10 @@ function Drop({ plan }: { plan: Plan }) {
             <ErrorText>{error}</ErrorText>
           </div>
           <button type="button" className="btn btn-big btn-sage" disabled={busy}
-            onClick={() => void run(() => act(db, person.uid, plan.id, { type: 'revived' }))}>
+            onClick={() => void run(async () => {
+              await act(db, person.uid, plan.id, { type: 'revived' })
+              setRevived(true)
+            })}>
             Bring it back
           </button>
         </>

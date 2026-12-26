@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { act, deletePlan } from '../data/plans'
 import { db } from '../firebase'
-import { fill, isLocked, progressText, type Plan, type PlanEvent } from '../plan'
+import { fill, isLocked, progressText, saidThen, type Plan, type PlanEvent } from '../plan'
 import { useMe } from '../session'
 import { Confirm, ErrorText, errorMessage, Loading, useAction } from '../ui'
 import { PlanGate } from './PlanGate'
@@ -63,6 +63,8 @@ function One({ plan }: { plan: Plan }) {
   const { events, error } = useHistory(person.uid, plan.id)
   const now = useNow()
   const [deleting, setDeleting] = useState(false)
+  const [revived, setRevived] = useState(false)
+  const said = saidThen(plan, now)
   const action = useAction()
   const locked = isLocked(plan, now)
   const active = plan.status === 'active'
@@ -83,7 +85,10 @@ function One({ plan }: { plan: Plan }) {
         <Link className="link" to="/">
           Your 2027
         </Link>
-        <h1>{plan.status === 'dropped' ? <s className="dropped">{plan.title}</s> : plan.title}</h1>
+        <h1>
+          {plan.status === 'dropped' ? <s className="dropped">{plan.title}</s>
+            : <span className={revived ? 'lift' : undefined}>{plan.title}</span>}
+        </h1>
         <p>
           <span>
             {plan.status === 'active' ? progressText(plan, now)
@@ -94,6 +99,7 @@ function One({ plan }: { plan: Plan }) {
       </header>
       <div className="history">
         <ErrorText>{error}</ErrorText>
+        {said && <p className="said">{said}</p>}
         {events?.map((event) => (
           <div key={event.id} className="entry">
             <span className="entry-date">{short.format(event.at.toDate())}</span>
@@ -125,7 +131,10 @@ function One({ plan }: { plan: Plan }) {
         )}
         {plan.status === 'dropped' && (
           <button type="button" className="btn btn-big btn-sage" disabled={action.busy}
-            onClick={() => void action.run(() => act(db, person.uid, plan.id, { type: 'revived' }))}>
+            onClick={() => void action.run(async () => {
+              await act(db, person.uid, plan.id, { type: 'revived' })
+              setRevived(true)
+            })}>
             Bring it back
           </button>
         )}

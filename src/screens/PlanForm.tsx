@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { loadMyGroups, type Group } from '../data/groups'
 import { changePlan, createPlan, newPlanId, updatePlan } from '../data/plans'
 import { db } from '../firebase'
@@ -51,11 +51,14 @@ function Form({ plan, changing = false }: { plan: Plan | null; changing?: boolea
   const navigate = useNavigate()
   const locked = !changing && plan !== null && isLocked(plan, Date.now())
   const [id] = useState(() => (changing ? null : plan?.id) ?? newPlanId(db, person.uid))
-  const [title, setTitle] = useState(plan?.title ?? '')
+  // "Me too" on a friend's plan arrives with its goal filled in.
+  const copied = useLocation().state as Partial<Pick<Plan, 'title' | 'type' | 'target' | 'unit'>> | null
+  const from = plan ?? copied
+  const [title, setTitle] = useState(from?.title ?? '')
   const [why, setWhy] = useState(plan?.why ?? '')
-  const [type, setType] = useState<PlanType>(plan?.type ?? 'number')
-  const [target, setTarget] = useState(String(plan?.target ?? ''))
-  const [unit, setUnit] = useState(plan?.unit ?? '')
+  const [type, setType] = useState<PlanType>(from?.type ?? 'number')
+  const [target, setTarget] = useState(String(from?.target ?? ''))
+  const [unit, setUnit] = useState(from?.unit ?? '')
   const [sofar, setSofar] = useState(String(plan?.type === 'number' ? plan.current : 0))
   const [step, setStep] = useState(plan?.type === 'simple' ? plan.current : 0)
   const [finishBy, setFinishBy] = useState(plan?.finishBy ?? DEFAULT_FINISH)

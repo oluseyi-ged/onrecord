@@ -127,3 +127,11 @@ export function countdown(ms: number): string {
   const clock = [Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].map(two).join(':')
   return days ? `${days}d ${clock}` : clock
 }
+
+const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long' })
+
+/** Your own why, handed back when a plan has gone quiet (21 days). Only ever shown to its owner. */
+export function saidThen(plan: Plan, now: number): string | null {
+  if (plan.status !== 'active' || !plan.why || liveliness(plan.lastUpdateAt.toMillis(), now) < 4) return null
+  return `In ${monthName.format(plan.createdAt.toDate())} you said: “${plan.why}”`
+}

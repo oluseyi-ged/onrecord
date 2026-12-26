@@ -45,6 +45,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ada.getByRole('button', { name: 'Create group' }).click()
   await ada.getByRole('button', { name: 'Make an invite link' }).click()
   const link = await ada.getByTestId('invite-link').innerText()
+  const group = new URL(ada.url()).pathname.split('/')[2]
 
   await ben.goto(link)
   await expect(ben.getByRole('heading', { name: 'The usual four' })).toBeVisible()
@@ -141,8 +142,20 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await expect.poll(() => ben.evaluate(holdsOnDevice, 'Did you do it?')).toBe(false)
   await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
   await expect(ada.getByText('letter sealed')).toBeVisible()
-  await ben.goto(ada.url())
+  // Ada takes on Ben's goal with her own reason.
+  await ada.getByRole('link', { name: 'Me too: Run a 12k' }).click()
+  await expect(ada.getByLabel('Plan', { exact: true })).toHaveValue('Run a 12k')
+  await expect(ada.getByLabel('Why this one? (optional)')).toHaveValue('')
+  await ada.getByRole('button', { name: 'Add plan' }).click()
+  await ada.getByRole('heading', { name: 'Run a 12k' }).waitFor()
 
+  // Ben's year as a picture, without the private plan.
+  await ben.goto('/wall')
+  await expect(ben.getByRole('img', { name: /Run a 12k/ })).toBeVisible()
+  await expect(ben.getByRole('img')).not.toHaveAttribute('alt', /A secret thing/)
+  await ben.goto(ada.url().replace(/\/plans\/.*/, `/g/${group}`))
+
+  await ada.goto(`/g/${group}`)
   await ada.getByRole('link', { name: 'Group settings' }).click()
   await ada.getByRole('button', { name: 'Remove Ben' }).click()
   await ada.getByRole('button', { name: 'Remove Ben' }).click()

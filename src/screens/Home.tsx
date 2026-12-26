@@ -40,6 +40,11 @@ export function Home() {
           <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`}
             was={plans?.find((p) => p.id === plan.replaces)?.title} />
         ))}
+        {!!shown?.length && (
+          <p className="row">
+            <Link className="link" to="/wall">See your year as a picture</Link>
+          </p>
+        )}
       </div>
       <nav className="bar">
         <Link className="link" to="/friends">
