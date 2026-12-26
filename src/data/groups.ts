@@ -1,0 +1,203 @@
+import {
+  arrayRemove,
+  arrayUnion,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore'
+
+export interface Profile {
+  name: string
+  photo: string | null
+  groupIds: string[]
+  deleting: boolean
+}
+
+export interface Group {
+  id: string
+  name: string
+  adminId: string
+  memberCount: number
+  inviteEpoch: number
+}
+
+export interface Member {
+  uid: string
+  name: string
+  photo: string | null
+  joinedAt: Timestamp
+}
+
+export interface Invite {
+  code: string
+  gid: string
+  groupName: string
+  inviterName: string
+  epoch: number
+}
+
+export type Person = Pick<Member, 'uid' | 'name' | 'photo'>
+
+const userRef = (db: Firestore, uid: string) => doc(db, 'users', uid)
+const groupRef = (db: Firestore, gid: string) => doc(db, 'groups', gid)
+const memberRef = (db: Firestore, gid: string, uid: string) => doc(db, 'groups', gid, 'members', uid)
+
+export const isDenied = (error: unknown): boolean =>
+  (error as { code?: string } | null)?.code === 'permission-denied'
+
+export const createProfile = (db: Firestore, person: Person) =>
+  setDoc(userRef(db, person.uid), {
+    name: person.name,
+    photo: person.photo,
+    groupIds: [],
+    deleting: false,
+    createdAt: serverTimestamp(),
+  })
+
+export async function renameSelf(db: Firestore, uid: string, name: string, groupIds: string[]) {
+  const batch = writeBatch(db)
+  batch.update(userRef(db, uid), { name })
+  for (const gid of groupIds) batch.update(memberRef(db, gid, uid), { name })
+  await batch.commit()
+}
+
+const memberData = (person: Person, inviteCode: string | null) => ({
+  uid: person.uid,
+  name: person.name,
+  photo: person.photo,
+  joinedAt: serverTimestamp(),
+  letterSealed: false,
+  inviteCode,
+})
+
+export async function createGroup(db: Firestore, person: Person, name: string): Promise<string> {
+  const ref = doc(collection(db, 'groups'))
+  const batch = writeBatch(db)
+  batch.set(ref, {
+    name,
+    adminId: person.uid,
+    memberCount: 1,
+    inviteEpoch: 0,
+    lastRemoved: null,
+    createdAt: serverTimestamp(),
+  })
+  batch.set(memberRef(db, ref.id, person.uid), memberData(person, null))
+  batch.update(userRef(db, person.uid), { groupIds: arrayUnion(ref.id) })
+  await batch.commit()
+  return ref.id
+}
+
+export async function loadGroup(db: Firestore, gid: string): Promise<Group | null> {
+  const snap = await getDoc(groupRef(db, gid))
+  return snap.exists() ? ({ id: gid, ...snap.data() } as Group) : null
+}
+
+/** Groups the person still belongs to. Ids left behind by a removal are pruned. */
+export async function loadMyGroups(db: Firestore, uid: string, groupIds: string[]): Promise<Group[]> {
+  const loaded = await Promise.all(
+    groupIds.map(async (gid) => {
+      try {
+        const group = await loadGroup(db, gid)
+        if (group) return group
+      } catch (error: unknown) {
+        if (!isDenied(error)) throw error
+      }
+      await updateDoc(userRef(db, uid), { groupIds: arrayRemove(gid) })
+      return null
+    }),
+  )
+  return loaded.filter((g): g is Group => g !== null)
+}
+
+/** Listed by the date they joined. Never by anything that compares people. */
+export async function loadMembers(db: Firestore, gid: string): Promise<Member[]> {
+  const snap = await getDocs(query(collection(db, 'groups', gid, 'members'), orderBy('joinedAt')))
+  return snap.docs.map((d) => d.data() as Member)
+}
+
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+export const newInviteCode = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => CODE_ALPHABET[b % 64]).join('')
+
+export async function createInvite(db: Firestore, person: Person, group: Group): Promise<string> {
+  const code = newInviteCode()
+  await setDoc(doc(db, 'invites', code), {
+    gid: group.id,
+    groupName: group.name,
+    inviterId: person.uid,
+    inviterName: person.name,
+    epoch: group.inviteEpoch,
+    createdAt: serverTimestamp(),
+  })
+  return code
+}
+
+/** null when the link is unknown, expired or switched off. The rules decide which. */
+export async function loadInvite(db: Firestore, code: string): Promise<Invite | null> {
+  try {
+    const snap = await getDoc(doc(db, 'invites', code))
+    return snap.exists() ? ({ code, ...snap.data() } as Invite) : null
+  } catch (error: unknown) {
+    if (isDenied(error)) return null
+    throw error
+  }
+}
+
+export const isMember = async (db: Firestore, gid: string, uid: string) =>
+  (await getDoc(memberRef(db, gid, uid))).exists()
+
+export async function joinGroup(db: Firestore, person: Person, invite: Invite) {
+  const batch = writeBatch(db)
+  batch.set(memberRef(db, invite.gid, person.uid), memberData(person, invite.code))
+  batch.update(groupRef(db, invite.gid), { memberCount: increment(1) })
+  batch.update(userRef(db, person.uid), { groupIds: arrayUnion(invite.gid) })
+  await batch.commit()
+}
+
+export const renameGroup = (db: Firestore, gid: string, name: string) =>
+  updateDoc(groupRef(db, gid), { name })
+
+export const turnOffLinks = (db: Firestore, gid: string) =>
+  updateDoc(groupRef(db, gid), { inviteEpoch: increment(1) })
+
+/** Removing someone also turns off every invite link, so they can't walk back in. */
+export async function removeMember(db: Firestore, gid: string, uid: string) {
+  const batch = writeBatch(db)
+  batch.delete(memberRef(db, gid, uid))
+  batch.update(groupRef(db, gid), {
+    memberCount: increment(-1),
+    inviteEpoch: increment(1),
+    lastRemoved: uid,
+  })
+  await batch.commit()
+}
+
+export async function leaveGroup(db: Firestore, uid: string, group: Group) {
+  const batch = writeBatch(db)
+  batch.delete(memberRef(db, group.id, uid))
+  batch.update(userRef(db, uid), { groupIds: arrayRemove(group.id) })
+  if (group.memberCount === 1) {
+    batch.delete(groupRef(db, group.id))
+  } else {
+    const change: Record<string, unknown> = { memberCount: increment(-1), lastRemoved: uid }
+    if (group.adminId === uid) {
+      const next = (await loadMembers(db, group.id)).find((m) => m.uid !== uid)
+      if (next) change.adminId = next.uid
+    }
+    batch.update(groupRef(db, group.id), change)
+  }
+  await batch.commit()
+}
+
+export const inviteUrl = (origin: string, code: string) => `${origin}/join/${code}`

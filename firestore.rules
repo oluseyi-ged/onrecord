@@ -1,0 +1,190 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function groupPath(gid) { return /databases/$(database)/documents/groups/$(gid); }
+    function memberPath(gid, uid) { return /databases/$(database)/documents/groups/$(gid)/members/$(uid); }
+    function invitePath(code) { return /databases/$(database)/documents/invites/$(code); }
+
+    function isMember(gid) { return signedIn() && exists(memberPath(gid, request.auth.uid)); }
+    function isAdmin(gid) { return signedIn() && get(groupPath(gid)).data.adminId == request.auth.uid; }
+    // Anyone deleting their account can't add anything new.
+    function isActive() { return get(userPath(request.auth.uid)).data.deleting == false; }
+
+    function validText(value, max) {
+      return value is string && value.size() <= max && value.matches('^\\S(.*\\S)?$');
+    }
+    function validPhoto(photo) {
+      return photo == null || photo == request.auth.token.get('picture', null);
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /users/{uid} {
+      allow get: if isMe(uid);
+
+      allow create: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['name', 'photo', 'groupIds', 'deleting', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'photo', 'groupIds', 'deleting', 'createdAt'])
+        && validText(request.resource.data.name, 40)
+        && validPhoto(request.resource.data.photo)
+        && request.resource.data.groupIds == []
+        && request.resource.data.deleting == false
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isMe(uid)
+        && onlyChanges(['name', 'photo', 'groupIds', 'deleting'])
+        && validText(request.resource.data.name, 40)
+        && (request.resource.data.photo == resource.data.photo || validPhoto(request.resource.data.photo))
+        && request.resource.data.deleting is bool
+        && (resource.data.deleting == false || request.resource.data.deleting == true)
+        && validGroupList(uid, resource.data.groupIds, request.resource.data.groupIds);
+    }
+
+    // The list behind the 5-group cap. One id may be added or removed per write,
+    // and only when the matching membership really is created or gone.
+    function validGroupList(uid, before, after) {
+      return after == before
+        || (after is list && after.size() <= 5 && after.size() == before.size() + 1
+            && after.hasAll(before)
+            && addedGroup(uid, after.removeAll(before)))
+        || (after is list && after.size() == before.size() - 1
+            && before.hasAll(after)
+            && !existsAfter(memberPath(before.removeAll(after)[0], uid)));
+    }
+    function addedGroup(uid, added) {
+      return added.size() == 1
+        && !exists(memberPath(added[0], uid))
+        && existsAfter(memberPath(added[0], uid));
+    }
+
+    match /groups/{gid} {
+      allow get: if isMember(gid);
+
+      allow create: if signedIn() && isActive()
+        && request.resource.data.keys().hasOnly(['name', 'adminId', 'memberCount', 'inviteEpoch', 'lastRemoved', 'createdAt'])
+        && validText(request.resource.data.name, 40)
+        && request.resource.data.adminId == request.auth.uid
+        && request.resource.data.memberCount == 1
+        && request.resource.data.inviteEpoch == 0
+        && request.resource.data.lastRemoved == null
+        && request.resource.data.createdAt == request.time
+        && existsAfter(memberPath(gid, request.auth.uid));
+
+      allow update: if signedIn() && (
+           adminRenames()
+        || adminTurnsOffLinks(gid)
+        || someoneJoins(gid)
+        || someoneLeaves(gid)
+        || adminRemoves(gid));
+
+      // Only the last person can delete the group, by leaving it.
+      allow delete: if signedIn()
+        && resource.data.adminId == request.auth.uid
+        && resource.data.memberCount == 1
+        && !existsAfter(memberPath(gid, request.auth.uid));
+
+      function adminRenames() {
+        return resource.data.adminId == request.auth.uid
+          && onlyChanges(['name'])
+          && validText(request.resource.data.name, 40);
+      }
+      function adminTurnsOffLinks(gid) {
+        return resource.data.adminId == request.auth.uid
+          && onlyChanges(['inviteEpoch'])
+          && request.resource.data.inviteEpoch == resource.data.inviteEpoch + 1;
+      }
+      function someoneJoins(gid) {
+        return onlyChanges(['memberCount'])
+          && request.resource.data.memberCount == resource.data.memberCount + 1
+          && request.resource.data.memberCount <= 20
+          && !exists(memberPath(gid, request.auth.uid))
+          && existsAfter(memberPath(gid, request.auth.uid));
+      }
+      function someoneLeaves(gid) {
+        return onlyChanges(['memberCount', 'lastRemoved', 'adminId'])
+          && request.resource.data.memberCount == resource.data.memberCount - 1
+          && request.resource.data.lastRemoved == request.auth.uid
+          && exists(memberPath(gid, request.auth.uid))
+          && !existsAfter(memberPath(gid, request.auth.uid))
+          && (resource.data.adminId == request.auth.uid
+                ? request.resource.data.adminId != request.auth.uid
+                  && existsAfter(memberPath(gid, request.resource.data.adminId))
+                : request.resource.data.adminId == resource.data.adminId);
+      }
+      function adminRemoves(gid) {
+        return resource.data.adminId == request.auth.uid
+          && onlyChanges(['memberCount', 'inviteEpoch', 'lastRemoved'])
+          && request.resource.data.memberCount == resource.data.memberCount - 1
+          && request.resource.data.inviteEpoch == resource.data.inviteEpoch + 1
+          && request.resource.data.lastRemoved != request.auth.uid
+          && exists(memberPath(gid, request.resource.data.lastRemoved))
+          && !existsAfter(memberPath(gid, request.resource.data.lastRemoved));
+      }
+
+      match /members/{uid} {
+        allow get: if isMe(uid) || isMember(gid);
+        allow list: if isMember(gid);
+
+        allow create: if isMe(uid) && isActive()
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'photo', 'joinedAt', 'letterSealed', 'inviteCode'])
+          && request.resource.data.uid == uid
+          && request.resource.data.name == getAfter(userPath(uid)).data.name
+          && validPhoto(request.resource.data.photo)
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.letterSealed == false
+          && gid in getAfter(userPath(uid)).data.groupIds
+          && (startsGroup(gid) || joinsByInvite(gid));
+
+        allow update: if isMe(uid)
+          && onlyChanges(['name', 'photo'])
+          && request.resource.data.name == getAfter(userPath(uid)).data.name
+          && (request.resource.data.photo == resource.data.photo || validPhoto(request.resource.data.photo));
+
+        // Every removal is paired with the group's count going down, naming this person.
+        allow delete: if (isMe(uid) || (isAdmin(gid) && request.auth.uid != uid))
+          && (
+            !existsAfter(groupPath(gid))
+            || (getAfter(groupPath(gid)).data.lastRemoved == uid
+                && getAfter(groupPath(gid)).data.memberCount == get(groupPath(gid)).data.memberCount - 1)
+          );
+      }
+
+      function startsGroup(gid) {
+        return !exists(groupPath(gid))
+          && getAfter(groupPath(gid)).data.adminId == request.auth.uid
+          && request.resource.data.inviteCode == null;
+      }
+      function joinsByInvite(gid) {
+        let invite = get(invitePath(request.resource.data.inviteCode)).data;
+        let group = get(groupPath(gid)).data;
+        return invite.gid == gid
+          && invite.epoch == group.inviteEpoch
+          && request.time < invite.createdAt + duration.value(14, 'd')
+          && getAfter(groupPath(gid)).data.memberCount == group.memberCount + 1;
+      }
+    }
+
+    // Anyone holding the exact code can read a live invitation. Listing is denied.
+    match /invites/{code} {
+      allow get: if resource != null
+        && request.time < resource.data.createdAt + duration.value(14, 'd')
+        && exists(groupPath(resource.data.gid))
+        && get(groupPath(resource.data.gid)).data.inviteEpoch == resource.data.epoch;
+
+      allow create: if signedIn() && isActive()
+        && code.matches('^[A-Za-z0-9_-]{16,64}$')
+        && request.resource.data.keys().hasOnly(['gid', 'groupName', 'inviterId', 'inviterName', 'epoch', 'createdAt'])
+        && isMember(request.resource.data.gid)
+        && request.resource.data.groupName == get(groupPath(request.resource.data.gid)).data.name
+        && request.resource.data.epoch == get(groupPath(request.resource.data.gid)).data.inviteEpoch
+        && request.resource.data.inviterId == request.auth.uid
+        && request.resource.data.inviterName == get(userPath(request.auth.uid)).data.name
+        && request.resource.data.createdAt == request.time;
+    }
+  }
+}

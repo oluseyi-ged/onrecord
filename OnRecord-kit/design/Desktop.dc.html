@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Friends on a laptop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap">
+<style>
+body{margin:0}
+a{color:#1F2A1C}a:hover{color:#1F2A1C}
+</style>
+</helmet>
+<div style="min-height: 844px; box-sizing: border-box; background: #F7F5EF; color: #1F2A1C; font-family: Archivo, sans-serif; display: flex; flex-direction: column">
+<div style="padding: 28px 36px 24px; display: flex; flex-wrap: wrap; gap: 20px; justify-content: space-between; align-items: center">
+<h1 style="margin: 0; font-size: 52px; line-height: 52px; font-weight: 850; font-stretch: 88%; letter-spacing: -0.02em">The usual four</h1>
+<div style="display: flex; align-items: center; gap: 28px"><button type="button" style="height: 48px; padding: 0; border: 0; background: transparent; color: #1F2A1C; font: 650 17px Archivo, sans-serif; text-decoration: underline">Invite</button><button type="button" style="height: 54px; padding: 0 28px; border: 0; background: #1F2A1C; color: #F7F5EF; font: 700 18px Archivo, sans-serif">Add a plan</button></div>
+</div>
+<div style="position: relative; border-top: 2px solid #1F2A1C; border-bottom: 2px solid #1F2A1C">
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; bottom: 0; width: 50%; background: #9CAF88"></div>
+<div style="position: relative; padding: 22px 36px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: baseline"><span style="font-size: 54px; line-height: 56px; font-weight: 900; font-stretch: 88%; letter-spacing: -0.02em">Go to Zanzibar together</span><span style="font-size: 17px; font-weight: 650">2 of 4 passports ready, by October</span></div>
+</div>
+<div style="flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr))">
+<sc-for list="{{people}}" as="p" hint-placeholder-count="4">
+<section style="border-right: 2px solid #1F2A1C; display: flex; flex-direction: column">
+<h2 style="margin: 0; padding: 20px 24px 16px; font-size: 20px; font-weight: 750">{{p.name}}</h2>
+<sc-for list="{{p.plans}}" as="x" hint-placeholder-count="4">
+<div style="position: relative; min-height: 112px; box-sizing: border-box; border-top: 2px solid #1F2A1C">
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; bottom: 0; width: {{x.w}}; background: {{x.bg}}"></div>
+<div style="position: relative; min-height: 110px; box-sizing: border-box; padding: 14px 24px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px"><span style="font-size: 27px; line-height: 29px; letter-spacing: -0.01em; font-weight: {{x.weight}}; font-stretch: {{x.stretch}}; color: {{x.color}}; text-decoration: {{x.deco}}">{{x.t}}</span><span style="font-size: 15px; font-weight: 600">{{x.s}}</span></div>
+</div>
+</sc-for>
+</section>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+  const live = (t, s, w) => ({ t, s, w, bg: '#9CAF88', weight: 850, stretch: '92%', color: '#1F2A1C', deco: 'none' });
+  const quiet = (t, s, w) => ({ t, s, w, bg: '#E4E6D8', weight: 300, stretch: '72%', color: '#5F6959', deco: 'none' });
+  const drop = (t, s) => ({ t, s, w: '0%', bg: 'transparent', weight: 750, stretch: '92%', color: '#1F2A1C', deco: 'line-through 3px #E8412C' });
+  return { people: [
+    { name: 'You', plans: [live('Run a 10k', '6 of 10 km', '60%'), live('Read 12 books', '5 of 12', '42%'), quiet('Post every week', 'Quiet for 26 days', '30%'), drop('Wake up at 5', 'Dropped 3 March')] },
+    { name: 'Zainab', plans: [live('Open the bakery', 'Account opened today', '35%'), live('A private plan', 'Done on Monday', '100%'), live('Call mum on Sundays', '18 of 19 weeks', '95%'), live('Learn to swim', 'Lesson 4 of 10', '40%')] },
+    { name: 'Tobi', plans: [quiet('Finish the portfolio', 'Quiet for 31 days', '55%'), live('Pay off the laptop', '4 of 6 payments', '67%'), live('Cook at home', 'Changed in February', '45%')] },
+    { name: 'Kunle', plans: [live('Get the licence', 'Test booked', '80%'), drop('No takeaways', 'Dropped yesterday'), live('Visit three states', '1 of 3', '33%'), live('Start therapy', 'Brought back in April', '25%')] }
+  ] };
+}
+}
+</script>
+</body>
+</html>

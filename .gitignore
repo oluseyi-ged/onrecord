@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env*
+!.env.example
+*.log
+*.pem
+credentials.*
+test-results/
+playwright-report/
+.firebase/
+.DS_Store
