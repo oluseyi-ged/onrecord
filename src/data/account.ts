@@ -1,0 +1,51 @@
+import {
+  arrayRemove,
+  collection,
+  collectionGroup,
+  doc,
+  getDocFromServer,
+  getDocsFromServer,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type DocumentReference,
+  type Firestore,
+  type Query,
+} from 'firebase/firestore'
+import { isMember, leaveGroup } from './groups'
+
+/** The one way out. The rules allow none of this until it is set, and it can't be unset. */
+export const markDeleting = (db: Firestore, uid: string) => updateDoc(doc(db, 'users', uid), { deleting: true })
+
+async function deleteAll(db: Firestore, refs: DocumentReference[]) {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db)
+    for (const ref of refs.slice(i, i + 400)) batch.delete(ref)
+    await batch.commit()
+  }
+}
+
+const found = async (q: Query) => (await getDocsFromServer(q)).docs.map((d) => d.ref)
+
+/** Removes all of a person's data. Safe to run again after an interruption. */
+export async function eraseAccountData(db: Firestore, uid: string) {
+  const user = doc(db, 'users', uid)
+  const profile = await getDocFromServer(user)
+  if (!profile.exists()) return
+  for (const gid of profile.data().groupIds as string[]) {
+    if (await isMember(db, gid, uid)) await leaveGroup(db, uid, gid, true)
+    else await updateDoc(user, { groupIds: arrayRemove(gid) })
+  }
+  // Across every path, so groups left or removed from long ago are included.
+  for (const name of ['events', 'plans'])
+    await deleteAll(db, await found(query(collectionGroup(db, name), where('ownerId', '==', uid))))
+  await deleteAll(db, await found(query(collection(db, 'invites'), where('inviterId', '==', uid))))
+  await deleteAll(db, [doc(db, 'letters', `${uid}_2027`), doc(db, 'users', uid, 'drafts', 'letter-2027')])
+  const last = writeBatch(db)
+  last.delete(user)
+  // Stops the same sign-in starting over after removing only what it wanted gone.
+  last.set(doc(db, 'deletedUsers', uid), { at: serverTimestamp() })
+  await last.commit()
+}

@@ -201,13 +201,14 @@ export async function removeMember(db: Firestore, gid: string, uid: string) {
   await batch.commit()
 }
 
-export async function leaveGroup(db: Firestore, uid: string, gid: string) {
+/** `erasing` is account deletion: no "left" entry, and the plans are removed afterwards. */
+export async function leaveGroup(db: Firestore, uid: string, gid: string, erasing = false) {
   const group = await loadGroup(db, gid)
   if (!group) return
   const batch = writeBatch(db)
   batch.delete(memberRef(db, group.id, uid))
   batch.update(userRef(db, uid), { groupIds: arrayRemove(group.id) })
-  await dropCopies(db, batch, gid, uid)
+  if (!erasing) await dropCopies(db, batch, gid, uid)
   if (group.memberCount === 1) {
     batch.delete(groupRef(db, group.id))
     batch.set(doc(db, 'deletedGroups', group.id), { at: serverTimestamp() })
@@ -217,12 +218,11 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string) {
       const next = (await loadMembers(db, group.id)).find((m) => m.uid !== uid)
       if (next) change.adminId = next.uid
     }
-    const me = await getDoc(userRef(db, uid))
-    membershipEntry(db, batch, gid, 'left', uid, me.data()?.name)
+    if (!erasing) membershipEntry(db, batch, gid, 'left', uid, (await getDoc(userRef(db, uid))).data()?.name)
     batch.update(groupRef(db, group.id), change)
   }
   await batch.commit()
-  await unlistGroup(db, uid, gid)
+  if (!erasing) await unlistGroup(db, uid, gid)
 }
 
 export const inviteUrl = (origin: string, code: string) => `${origin}/join/${code}`

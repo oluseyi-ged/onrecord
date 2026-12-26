@@ -13,6 +13,9 @@ service cloud.firestore {
     function isAdmin(gid) { return signedIn() && get(groupPath(gid)).data.adminId == request.auth.uid; }
     // Anyone deleting their account can't add anything new.
     function isActive() { return get(userPath(request.auth.uid)).data.deleting == false; }
+    // The one way anything locked is ever removed, and only your own.
+    function isDeleting() { return signedIn() && get(userPath(request.auth.uid)).data.deleting == true; }
+    function deletedUserPath(uid) { return /databases/$(database)/documents/deletedUsers/$(uid); }
 
     function validText(value, max) {
       // Needs something visible: no-break and zero-width spaces alone don't count.
@@ -216,9 +219,10 @@ service cloud.firestore {
               && (!isLocked(resource.data) || !existsAfter(memberPath(ids[i], uid))));
       }
 
-      allow delete: if isMe(uid) && !isLocked(resource.data)
-        && !existsAfter(eventPath(uid, planId, 'created'))
-        && goneFrom(0) && goneFrom(1) && goneFrom(2);
+      allow delete: if isMe(uid) && (isDeleting()
+        || (!isLocked(resource.data)
+            && !existsAfter(eventPath(uid, planId, 'created'))
+            && goneFrom(0) && goneFrom(1) && goneFrom(2)));
 
       function goneFrom(i) {
         let ids = resource.data.groupIds;
@@ -249,14 +253,14 @@ service cloud.firestore {
       // History is only ever added to. It goes with its plan, and only before the lock.
       match /events/{eventId} {
         allow read: if isMe(uid);
-        allow create: if isMe(uid)
+        allow create: if isMe(uid) && isActive()
           && request.resource.data.at == request.time
           && request.resource.data.ownerId == uid
           && getAfter(planPath(uid, planId)).data.lastEventId == eventId
           && validEvent(request.resource.data, getAfter(planPath(uid, planId)).data);
         allow delete: if isMe(uid)
-          && !isLocked(get(planPath(uid, planId)).data)
-          && !existsAfter(planPath(uid, planId));
+          && (isDeleting()
+              || (!isLocked(get(planPath(uid, planId)).data) && !existsAfter(planPath(uid, planId))));
 
         function validEvent(e, plan) {
           let base = ['type', 'at', 'ownerId'];
@@ -283,6 +287,7 @@ service cloud.firestore {
 
     match /letters/{letterId} {
       allow get: if signedIn() && letterId == request.auth.uid + '_2027' && request.time >= letterOpens();
+      allow delete: if signedIn() && letterId == request.auth.uid + '_2027' && isDeleting();
       allow create: if signedIn() && letterId == request.auth.uid + '_2027' && isActive()
         && request.time < sealBy()
         && request.resource.data.keys().hasOnly(['ownerId', 'text', 'sealedAt'])
@@ -297,6 +302,7 @@ service cloud.firestore {
       allow get: if isMe(uid);
 
       allow create: if isMe(uid)
+        && !exists(deletedUserPath(uid))
         && request.resource.data.keys().hasOnly(['name', 'photo', 'groupIds', 'deleting', 'createdAt'])
         && request.resource.data.keys().hasAll(['name', 'photo', 'groupIds', 'deleting', 'createdAt'])
         && validText(request.resource.data.name, 40)
@@ -304,6 +310,9 @@ service cloud.firestore {
         && request.resource.data.groupIds == []
         && request.resource.data.deleting == false
         && request.resource.data.createdAt == request.time;
+
+      // The last step of deleting. It leaves a marker so this sign-in can't start again.
+      allow delete: if isMe(uid) && resource.data.deleting == true && existsAfter(deletedUserPath(uid));
 
       allow update: if isMe(uid)
         && onlyChanges(['name', 'photo', 'groupIds', 'deleting', 'sealedAt', 'hideSeal'])
@@ -317,6 +326,24 @@ service cloud.firestore {
         && request.resource.data.deleting is bool
         && (resource.data.deleting == false || request.resource.data.deleting == true)
         && validGroupList(uid, resource.data.groupIds, request.resource.data.groupIds);
+    }
+
+    // Holds only a time.
+    match /deletedUsers/{uid} {
+      allow get: if isMe(uid);
+      allow create: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time
+        && isDeleting()
+        && !existsAfter(userPath(uid));
+    }
+
+    // Finding your own records in groups you're no longer in, to delete them.
+    match /{path=**}/events/{eventId} {
+      allow list: if isDeleting() && resource.data.ownerId == request.auth.uid;
+    }
+    match /{path=**}/plans/{planId} {
+      allow list: if isDeleting() && resource.data.ownerId == request.auth.uid;
     }
 
     // The list behind the 5-group cap. One id may be added or removed per write,
@@ -416,7 +443,7 @@ service cloud.firestore {
           && gid in getAfter(userPath(uid)).data.groupIds
           && (startsGroup(gid) || joinsByInvite(gid));
 
-        allow update: if isMe(uid)
+        allow update: if isMe(uid) && isActive()
           && onlyChanges(['name', 'photo', 'letterSealed'])
           && (request.resource.data.letterSealed == false
               || (request.resource.data.letterSealed == true && existsAfter(letterPath(uid))))
@@ -461,7 +488,7 @@ service cloud.firestore {
     match /groups/{gid}/plans/{copyId} {
       allow read: if isMember(gid);
 
-      allow create, update: if isMe(request.resource.data.ownerId)
+      allow create, update: if isMe(request.resource.data.ownerId) && isActive()
         && existsAfter(memberPath(gid, request.auth.uid))
         && copyId.split('_').size() == 2
         && copyId.split('_')[0] == request.auth.uid
@@ -475,7 +502,8 @@ service cloud.firestore {
       // Yours goes when you take the plan or yourself out. The admin's removal takes it too.
       allow delete: if signedIn()
         && (copyId.split('_')[0] == request.auth.uid
-              ? !existsAfter(memberPath(gid, request.auth.uid))
+              ? isDeleting()
+                || !existsAfter(memberPath(gid, request.auth.uid))
                 || !existsAfter(planPath(request.auth.uid, copyId.split('_')[1]))
                 || !(gid in getAfter(planPath(request.auth.uid, copyId.split('_')[1])).data.groupIds)
               : isAdmin(gid) && !existsAfter(memberPath(gid, copyId.split('_')[0])));
@@ -485,7 +513,7 @@ service cloud.firestore {
     match /groups/{gid}/events/{eventId} {
       allow read: if isMember(gid);
 
-      allow create: if signedIn()
+      allow create: if signedIn() && isActive()
         && request.resource.data.at == request.time
         && request.resource.data.ownerId == request.auth.uid
         && (request.resource.data.type in ['joined', 'left'] ? aboutMembership() : aboutPlan(request.resource.data));
@@ -519,13 +547,17 @@ service cloud.firestore {
 
       // Before the lock it goes with the plan, or when the plan is taken out of this group.
       allow delete: if isMe(resource.data.ownerId)
-        && !isLocked(get(planPath(request.auth.uid, resource.data.planId)).data)
-        && (!existsAfter(planPath(request.auth.uid, resource.data.planId))
-            || !(gid in getAfter(planPath(request.auth.uid, resource.data.planId)).data.groupIds));
+        && (isDeleting()
+            || (!isLocked(get(planPath(request.auth.uid, resource.data.planId)).data)
+                && (!existsAfter(planPath(request.auth.uid, resource.data.planId))
+                    || !(gid in getAfter(planPath(request.auth.uid, resource.data.planId)).data.groupIds))));
     }
 
     // Anyone holding the exact code can read a live invitation. Listing is denied.
     match /invites/{code} {
+      // Only your own, only while deleting: they carry your name.
+      allow list, delete: if isDeleting() && resource.data.inviterId == request.auth.uid;
+
       allow get: if resource != null
         && request.time < resource.data.createdAt + duration.value(14, 'd')
         && exists(groupPath(resource.data.gid))
