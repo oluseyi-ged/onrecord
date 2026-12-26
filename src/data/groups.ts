@@ -14,6 +14,7 @@ import {
   updateDoc,
   writeBatch,
   type Firestore,
+  type WriteBatch,
 } from 'firebase/firestore'
 import { dropCopies, unlistGroup } from './plans'
 
@@ -22,6 +23,8 @@ export interface Profile {
   photo: string | null
   groupIds: string[]
   deleting: boolean
+  sealedAt?: Timestamp
+  hideSeal?: boolean
 }
 
 export interface Group {
@@ -37,6 +40,7 @@ export interface Member {
   name: string
   photo: string | null
   joinedAt: Timestamp
+  letterSealed: boolean
 }
 
 export interface Invite {
@@ -48,6 +52,10 @@ export interface Invite {
 }
 
 export type Person = Pick<Member, 'uid' | 'name' | 'photo'>
+
+/** "Kunle joined" or "Kunle left", written in the same batch as the change itself. */
+const membershipEntry = (db: Firestore, batch: WriteBatch, gid: string, type: 'joined' | 'left', uid: string, name: string) =>
+  batch.set(doc(collection(db, 'groups', gid, 'events')), { type, at: serverTimestamp(), ownerId: uid, name })
 
 const userRef = (db: Firestore, uid: string) => doc(db, 'users', uid)
 const groupRef = (db: Firestore, gid: string) => doc(db, 'groups', gid)
@@ -170,6 +178,7 @@ export async function joinGroup(db: Firestore, person: Person, invite: Invite) {
   batch.set(memberRef(db, invite.gid, person.uid), memberData(person, invite.code))
   batch.update(groupRef(db, invite.gid), { memberCount: increment(1) })
   batch.update(userRef(db, person.uid), { groupIds: arrayUnion(invite.gid) })
+  membershipEntry(db, batch, invite.gid, 'joined', person.uid, person.name)
   await batch.commit()
 }
 
@@ -208,6 +217,8 @@ export async function leaveGroup(db: Firestore, uid: string, gid: string) {
       const next = (await loadMembers(db, group.id)).find((m) => m.uid !== uid)
       if (next) change.adminId = next.uid
     }
+    const me = await getDoc(userRef(db, uid))
+    membershipEntry(db, batch, gid, 'left', uid, me.data()?.name)
     batch.update(groupRef(db, group.id), change)
   }
   await batch.commit()

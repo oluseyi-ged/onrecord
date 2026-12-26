@@ -3,6 +3,22 @@ import type { Timestamp } from 'firebase/firestore'
 
 export type PlanType = 'number' | 'weekly' | 'simple'
 export type Status = 'active' | 'done' | 'changed' | 'dropped'
+export type EventType =
+  | 'created' | 'progress' | 'note' | 'help' | 'changed' | 'dropped' | 'revived' | 'done' | 'joined' | 'left'
+export const STATUS_EVENTS: EventType[] = ['created', 'changed', 'dropped', 'revived', 'done']
+
+/** One line of a plan's history, or of a group's. */
+export interface PlanEvent {
+  id: string
+  type: EventType
+  at: Timestamp
+  ownerId: string
+  planId?: string
+  name?: string
+  note?: string
+  reason?: string
+  current?: number
+}
 
 /** What the person fills in. */
 export interface PlanInput {
@@ -33,7 +49,7 @@ export interface Plan extends PlanInput {
   lastEventId: string
 }
 
-export const PLAN_LIMITS = { titleMin: 2, title: 60, why: 200, unit: 20, groups: 3, active: 20, number: 1e9 } as const
+export const PLAN_LIMITS = { titleMin: 2, title: 60, why: 200, note: 280, reasonMin: 3, unit: 20, groups: 3, active: 20, number: 1e9 } as const
 export const SIMPLE_STEPS = [
   { value: 0, label: 'Not started' },
   { value: 25, label: 'Started' },
@@ -56,6 +72,22 @@ export const isLocked = (plan: Pick<Plan, 'replaces' | 'createdAt'>, now: number
   plan.replaces !== null || now >= lockTime(plan.createdAt.toMillis())
 
 export const weeksSoFar = (now: number) => (now < FIRST_WEEK ? 0 : Math.floor((now - FIRST_WEEK) / (7 * DAY)) + 1)
+
+/** Weeks that can be ticked now: this one, and last week until the end of Wednesday. */
+export function openWeeks(now: number): { id: string; monday: number }[] {
+  const weeks = weeksSoFar(now)
+  return [weeks - 2, weeks - 1]
+    .filter((i) => i >= 0 && now < FIRST_WEEK + i * 7 * DAY + 10 * DAY)
+    .map((i) => {
+      const monday = FIRST_WEEK + i * 7 * DAY
+      // Named for the Monday as Lagos sees it, an hour ahead of UTC.
+      return { id: `week-${new Date(monday + 3_600_000).toISOString().slice(0, 10)}`, monday }
+    })
+}
+
+export const LETTER_LIMIT = 5000
+export const SEAL_BY = Date.parse('2027-01-31T23:00:00Z')
+export const LETTER_OPENS = Date.parse('2027-12-30T23:00:00Z')
 
 /** How full the bar is, 0 to 100. */
 export function fill(plan: Pick<Plan, 'type' | 'status' | 'current' | 'target'>, now: number): number {

@@ -29,12 +29,22 @@ service cloud.firestore {
 
     // Midnight in Lagos. The tests swap this line to try life after the lock.
     function yearLock() { return timestamp.date(2026, 12, 31) + duration.value(23, 'h'); }
+    // Midnight in Lagos, like the lock: seal up to the end of 31 January, open on 31 December.
+    function sealBy() { return timestamp.date(2027, 1, 31) + duration.value(23, 'h'); }
+    function letterOpens() { return timestamp.date(2027, 12, 30) + duration.value(23, 'h'); }
+    function firstWeek() { return timestamp.date(2027, 1, 4); }
     function isLocked(plan) {
       return plan.replaces != null
         || (request.time >= yearLock() && request.time >= plan.createdAt + duration.value(24, 'h'));
     }
 
     function planPath(uid, planId) { return /databases/$(database)/documents/users/$(uid)/plans/$(planId); }
+    function eventPath(uid, planId, eventId) {
+      return /databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/$(eventId);
+    }
+    function letterPath(uid) { return /databases/$(database)/documents/letters/$(uid + '_2027'); }
+    function validNote(note) { return validText(note, 280) || (note is string && note.size() <= 280 && note.matches('(?s)^\\S.*\\S$')); }
+    function validLetter(text) { return text is string && text.size() <= 5000 && text.matches('(?s).*\\S.*'); }
     function copyPath(gid, uid, planId) {
       return /databases/$(database)/documents/groups/$(gid)/plans/$(uid + '_' + planId);
     }
@@ -57,8 +67,9 @@ service cloud.firestore {
         && validPlan(request.resource.data)
         && request.resource.data.ownerId == uid
         && request.resource.data.status == 'active'
-        && request.resource.data.shared == (request.resource.data.groupIds.size() > 0)
-        && request.resource.data.replaces == null
+        && (request.resource.data.type != 'weekly' || request.resource.data.current == 0)
+        && request.resource.data.shared == (request.resource.data.groupIds.size() > 0
+              || (request.resource.data.replaces != null && replacedPlan().shared))
         && request.resource.data.replacedBy == null
         && request.resource.data.needsHelp == false
         && request.resource.data.reason == null
@@ -66,9 +77,28 @@ service cloud.firestore {
         && request.resource.data.lastUpdateAt == request.time
         && request.resource.data.statusChangedAt == request.time
         && request.resource.data.lastEventId == 'created'
-        && !exists(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
-        && existsAfter(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
+        && !exists(eventPath(uid, planId, 'created'))
+        && existsAfter(eventPath(uid, planId, 'created'))
+        && (request.resource.data.replaces == null || replacesProperly())
         && newGroupOk(0) && newGroupOk(1) && newGroupOk(2);
+
+      function replacedPlan() { return get(planPath(uid, request.resource.data.replaces)).data; }
+
+      // A new version of an active plan, shown to at least everyone who saw the old one.
+      function replacesProperly() {
+        let old = replacedPlan();
+        let next = getAfter(planPath(uid, request.resource.data.replaces)).data;
+        return old.status == 'active'
+          && next.status == 'changed'
+          && next.replacedBy == planId
+          && (old.private || !request.resource.data.private)
+          && carried(old.groupIds, 0) && carried(old.groupIds, 1) && carried(old.groupIds, 2);
+      }
+      function carried(ids, i) {
+        return ids.size() <= i
+          || ids[i] in request.resource.data.groupIds
+          || !exists(memberPath(ids[i], uid));
+      }
 
       // Rules have no loops, so the three group positions are written out.
       function newGroupOk(i) {
@@ -78,18 +108,83 @@ service cloud.firestore {
               && matchesPlan(getAfter(copyPath(ids[i], uid, planId)).data, request.resource.data));
       }
 
+      // Either an edit (no event) or one action (exactly one new event).
       allow update: if isMe(uid) && isActive()
         && validPlan(request.resource.data)
-        && (isLocked(resource.data)
-              // After the lock only who can see it may change, and only towards more people.
-              ? onlyChanges(['private', 'groupIds', 'shared'])
-                && (resource.data.private || !request.resource.data.private)
-              : onlyChanges(['title', 'why', 'type', 'target', 'unit', 'current', 'finishBy', 'private', 'groupIds', 'shared']))
+        && (request.resource.data.lastEventId == resource.data.lastEventId ? isEdit() : isAction())
         // Once a group has seen it, it can't be made private.
         && (resource.data.private || !request.resource.data.private || !resource.data.shared)
         && request.resource.data.shared == (resource.data.shared || request.resource.data.groupIds.size() > 0)
         && keptGroupOk(0) && keptGroupOk(1) && keptGroupOk(2)
         && leftGroupOk(0) && leftGroupOk(1) && leftGroupOk(2);
+
+      function isEdit() {
+        return isLocked(resource.data)
+          // After the lock only who can see it may change, and only towards more people.
+          ? onlyChanges(['private', 'groupIds', 'shared'])
+            && (resource.data.private || !request.resource.data.private)
+          : onlyChanges(['title', 'why', 'type', 'target', 'unit', 'current', 'finishBy', 'private', 'groupIds', 'shared'])
+            && (request.resource.data.type != 'weekly'
+                  || request.resource.data.current == (resource.data.type == 'weekly' ? resource.data.current : 0));
+      }
+
+      function isAction() {
+        let eventId = request.resource.data.lastEventId;
+        let event = getAfter(eventPath(uid, planId, eventId)).data;
+        let type = event.type;
+        return !exists(eventPath(uid, planId, eventId))
+          && (type == 'progress' || type == 'note' ? isUpdate(eventId, type)
+            : type == 'help' ? isHelp()
+            : type == 'done' ? moves('active', 'done', ['lastUpdateAt', 'needsHelp'])
+                && request.resource.data.lastUpdateAt == request.time
+                && request.resource.data.needsHelp == false
+            : type == 'dropped' ? moves('active', 'dropped', ['reason', 'needsHelp'])
+                && validNote(request.resource.data.reason) && request.resource.data.reason.size() >= 3
+                && request.resource.data.needsHelp == false
+            : type == 'revived' ? moves('dropped', 'active', ['reason', 'lastUpdateAt'])
+                && request.resource.data.reason == null
+                && request.resource.data.lastUpdateAt == request.time
+            : type == 'changed' && isChange());
+      }
+      function moves(from, to, alsoChanges) {
+        return onlyChanges(['status', 'statusChangedAt', 'lastEventId'].concat(alsoChanges))
+          && resource.data.status == from
+          && request.resource.data.status == to
+          && request.resource.data.statusChangedAt == request.time;
+      }
+      function isChange() {
+        let next = request.resource.data.replacedBy;
+        return moves('active', 'changed', ['replacedBy', 'needsHelp'])
+          && request.resource.data.needsHelp == false
+          && !exists(planPath(uid, next))
+          && getAfter(planPath(uid, next)).data.replaces == planId;
+      }
+      function isHelp() {
+        return onlyChanges(['needsHelp', 'lastEventId'])
+          && resource.data.status == 'active'
+          && request.resource.data.needsHelp == true;
+      }
+      // Progress, a note, or both. A weekly plan moves one tick at a time.
+      function isUpdate(eventId, type) {
+        return onlyChanges(['current', 'needsHelp', 'lastUpdateAt', 'lastEventId'])
+          && resource.data.status == 'active'
+          && request.resource.data.needsHelp == false
+          && request.resource.data.lastUpdateAt == request.time
+          && (type == 'note' ? request.resource.data.current == resource.data.current
+              : resource.data.type != 'weekly'
+                || (request.resource.data.current == resource.data.current + 1 && openWeek(eventId)));
+      }
+      // week-YYYY-MM-DD, a Monday in Lagos, open from then until the end of the next Wednesday.
+      function openWeek(eventId) {
+        let parts = eventId.split('-');
+        let day = timestamp.date(int(parts[1]), int(parts[2]), int(parts[3]));
+        let start = day - duration.value(1, 'h');
+        return eventId.matches('^week-[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && day.dayOfWeek() == 1
+          && day >= firstWeek()
+          && request.time >= start
+          && request.time < start + duration.value(10, 'd');
+      }
 
       // Every group it is in gets the new version. A group you've been removed from can't be written to.
       function keptGroupOk(i) {
@@ -109,7 +204,7 @@ service cloud.firestore {
       }
 
       allow delete: if isMe(uid) && !isLocked(resource.data)
-        && !existsAfter(/databases/$(database)/documents/users/$(uid)/plans/$(planId)/events/created)
+        && !existsAfter(eventPath(uid, planId, 'created'))
         && goneFrom(0) && goneFrom(1) && goneFrom(2);
 
       function goneFrom(i) {
@@ -132,7 +227,7 @@ service cloud.firestore {
                   && p.unit is string && p.unit.size() <= 20
                   && p.current is number && p.current >= 0 && p.current <= 1000000000
                 : p.target == null && p.unit == null
-                  && ((p.type == 'weekly' && p.current == 0)
+                  && ((p.type == 'weekly' && p.current is int && p.current >= 0 && p.current <= 60)
                       || (p.type == 'simple' && p.current in [0, 25, 50, 80])));
       }
 
@@ -140,17 +235,47 @@ service cloud.firestore {
       match /events/{eventId} {
         allow read: if isMe(uid);
         allow create: if isMe(uid)
-          && eventId == 'created'
-          && request.resource.data.keys().hasOnly(['type', 'at', 'ownerId'])
-          && request.resource.data.type == 'created'
           && request.resource.data.at == request.time
           && request.resource.data.ownerId == uid
-          && !exists(planPath(uid, planId))
-          && existsAfter(planPath(uid, planId));
+          && getAfter(planPath(uid, planId)).data.lastEventId == eventId
+          && validEvent(request.resource.data, getAfter(planPath(uid, planId)).data);
         allow delete: if isMe(uid)
           && !isLocked(get(planPath(uid, planId)).data)
           && !existsAfter(planPath(uid, planId));
+
+        function validEvent(e, plan) {
+          let base = ['type', 'at', 'ownerId'];
+          return e.type == 'created' ? eventId == 'created' && e.keys().hasOnly(base) && !exists(planPath(uid, planId))
+            : e.type == 'progress' ? e.keys().hasOnly(base.concat(['current', 'note']))
+                && e.current == plan.current && (!('note' in e) || validNote(e.note))
+            : e.type == 'note' ? e.keys().hasOnly(base.concat(['note'])) && validNote(e.note)
+            : e.type == 'dropped' ? e.keys().hasOnly(base.concat(['reason'])) && e.reason == plan.reason
+            : e.type == 'changed' ? e.keys().hasOnly(base.concat(['replacedBy'])) && e.replacedBy == plan.replacedBy
+            : e.type in ['help', 'done', 'revived'] && e.keys().hasOnly(base);
+        }
       }
+    }
+
+    // One letter a year: a draft until it is sealed, then unreadable until it opens.
+    match /users/{uid}/drafts/letter-2027 {
+      allow get, delete: if isMe(uid);
+      allow create, update: if isMe(uid) && isActive()
+        && !existsAfter(letterPath(uid))
+        && request.resource.data.keys().hasOnly(['text', 'updatedAt'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 5000
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /letters/{letterId} {
+      allow get: if signedIn() && letterId == request.auth.uid + '_2027' && request.time >= letterOpens();
+      allow create: if signedIn() && letterId == request.auth.uid + '_2027' && isActive()
+        && request.time < sealBy()
+        && request.resource.data.keys().hasOnly(['ownerId', 'text', 'sealedAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && validLetter(request.resource.data.text)
+        && request.resource.data.sealedAt == request.time
+        && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/drafts/letter-2027)
+        && getAfter(userPath(request.auth.uid)).data.sealedAt == request.time;
     }
 
     match /users/{uid} {
@@ -166,7 +291,12 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
 
       allow update: if isMe(uid)
-        && onlyChanges(['name', 'photo', 'groupIds', 'deleting'])
+        && onlyChanges(['name', 'photo', 'groupIds', 'deleting', 'sealedAt', 'hideSeal'])
+        // Set once, by the write that seals the letter.
+        && (request.resource.data.get('sealedAt', null) == resource.data.get('sealedAt', null)
+            || (!exists(letterPath(uid)) && existsAfter(letterPath(uid))
+                && request.resource.data.sealedAt == request.time))
+        && request.resource.data.get('hideSeal', false) is bool
         && validText(request.resource.data.name, 40)
         && (request.resource.data.photo == resource.data.photo || validPhoto(request.resource.data.photo))
         && request.resource.data.deleting is bool
@@ -272,7 +402,9 @@ service cloud.firestore {
           && (startsGroup(gid) || joinsByInvite(gid));
 
         allow update: if isMe(uid)
-          && onlyChanges(['name', 'photo'])
+          && onlyChanges(['name', 'photo', 'letterSealed'])
+          && (request.resource.data.letterSealed == false
+              || (request.resource.data.letterSealed == true && existsAfter(letterPath(uid))))
           && request.resource.data.name == getAfter(userPath(uid)).data.name
           && (request.resource.data.photo == resource.data.photo || validPhoto(request.resource.data.photo));
 
@@ -330,18 +462,38 @@ service cloud.firestore {
               : isAdmin(gid) && !existsAfter(memberPath(gid, copyId.split('_')[0])));
     }
 
-    // Group history holds no titles or words, only who, what and when.
+    // Group history: who, what and when, plus the words of an open plan. Never a title.
     match /groups/{gid}/events/{eventId} {
       allow read: if isMember(gid);
 
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['type', 'at', 'ownerId', 'planId'])
-        && request.resource.data.type == 'created'
         && request.resource.data.at == request.time
         && request.resource.data.ownerId == request.auth.uid
-        && eventId == request.auth.uid + '_' + request.resource.data.planId + '_created'
-        && !exists(planPath(request.auth.uid, request.resource.data.planId))
-        && gid in getAfter(planPath(request.auth.uid, request.resource.data.planId)).data.groupIds;
+        && (request.resource.data.type in ['joined', 'left'] ? aboutMembership() : aboutPlan(request.resource.data));
+
+      function aboutMembership() {
+        let mine = memberPath(gid, request.auth.uid);
+        return request.resource.data.keys().hasOnly(['type', 'at', 'ownerId', 'name'])
+          && request.resource.data.name == get(userPath(request.auth.uid)).data.name
+          && (request.resource.data.type == 'joined'
+                ? !exists(mine) && existsAfter(mine)
+                : exists(mine) && !existsAfter(mine));
+      }
+      function aboutPlan(e) {
+        let plan = getAfter(planPath(request.auth.uid, e.planId)).data;
+        let source = getAfter(eventPath(request.auth.uid, e.planId, plan.lastEventId)).data;
+        return e.keys().hasOnly(['type', 'at', 'ownerId', 'planId', 'note', 'reason'])
+          && eventId == request.auth.uid + '_' + e.planId + '_' + plan.lastEventId
+          && !exists(eventPath(request.auth.uid, e.planId, plan.lastEventId))
+          && gid in plan.groupIds
+          && e.type == source.type
+          && (plan.private
+                // A private plan shows only that its status changed.
+                ? e.type in ['created', 'changed', 'dropped', 'revived', 'done']
+                  && !('note' in e) && !('reason' in e)
+                : e.get('note', null) == source.get('note', null)
+                  && e.get('reason', null) == source.get('reason', null));
+      }
 
       // Before the lock it goes with the plan, or when the plan is taken out of this group.
       allow delete: if isMe(resource.data.ownerId)

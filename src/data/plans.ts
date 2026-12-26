@@ -10,14 +10,19 @@ import {
   type Firestore,
   type WriteBatch,
 } from 'firebase/firestore'
-import type { Plan, PlanInput } from '../plan'
+import { STATUS_EVENTS, type EventType, type Plan, type PlanInput } from '../plan'
 
 const planRef = (db: Firestore, uid: string, id: string) => doc(db, 'users', uid, 'plans', id)
-const eventRef = (db: Firestore, uid: string, id: string) => doc(db, 'users', uid, 'plans', id, 'events', 'created')
+const eventRef = (db: Firestore, uid: string, id: string, eventId = 'created') =>
+  doc(db, 'users', uid, 'plans', id, 'events', eventId)
 export const copyRef = (db: Firestore, gid: string, uid: string, id: string) =>
   doc(db, 'groups', gid, 'plans', `${uid}_${id}`)
-const groupEventRef = (db: Firestore, gid: string, uid: string, id: string) =>
-  doc(db, 'groups', gid, 'events', `${uid}_${id}_created`)
+const groupEventRef = (db: Firestore, gid: string, uid: string, id: string, eventId = 'created') =>
+  doc(db, 'groups', gid, 'events', `${uid}_${id}_${eventId}`)
+
+/** Every entry a group holds about one of your plans. */
+const groupEntries = async (db: Firestore, gid: string, uid: string, id: string) =>
+  (await getDocs(query(collection(db, 'groups', gid, 'events'), where('ownerId', '==', uid), where('planId', '==', id)))).docs
 
 type Stored = Omit<Plan, 'id'>
 type Writing = { [K in keyof Stored]: Stored[K] | ReturnType<typeof serverTimestamp> }
@@ -45,15 +50,14 @@ const fields = (input: PlanInput): PlanInput => ({
 
 export const newPlanId = (db: Firestore, uid: string) => doc(collection(db, 'users', uid, 'plans')).id
 
-/** The plan, its first event, and a copy and event for each group, all or nothing. */
-export async function createPlan(db: Firestore, uid: string, input: PlanInput, id = newPlanId(db, uid)) {
+function newPlan(uid: string, input: PlanInput, replaces: Plan | null = null): Writing {
   const at = serverTimestamp()
-  const plan: Writing = {
+  return {
     ...fields(input),
     ownerId: uid,
     status: 'active',
-    shared: input.groupIds.length > 0,
-    replaces: null,
+    shared: input.groupIds.length > 0 || (replaces?.shared ?? false),
+    replaces: replaces?.id ?? null,
     replacedBy: null,
     needsHelp: false,
     reason: null,
@@ -62,15 +66,100 @@ export async function createPlan(db: Firestore, uid: string, input: PlanInput, i
     statusChangedAt: at,
     lastEventId: 'created',
   }
-  const batch = writeBatch(db)
+}
+
+/** Adds a plan, its first event, and a copy and entry for each group to a batch. */
+function addPlan(db: Firestore, batch: WriteBatch, uid: string, id: string, plan: Writing) {
+  const at = plan.createdAt
   batch.set(planRef(db, uid, id), plan)
   batch.set(eventRef(db, uid, id), { type: 'created', at, ownerId: uid })
   for (const gid of plan.groupIds as string[]) {
     batch.set(copyRef(db, gid, uid, id), groupCopy(plan))
     batch.set(groupEventRef(db, gid, uid, id), { type: 'created', at, ownerId: uid, planId: id })
   }
+}
+
+export async function createPlan(db: Firestore, uid: string, input: PlanInput, id = newPlanId(db, uid)) {
+  const batch = writeBatch(db)
+  addPlan(db, batch, uid, id, newPlan(uid, input))
   await batch.commit()
   return id
+}
+
+export type Action =
+  | { type: 'update'; current?: number; week?: string; note?: string }
+  | { type: 'help' | 'done' | 'revived' }
+  | { type: 'dropped'; reason: string }
+
+/** Writes one action: the plan, its event, and the copy and entry in every group. */
+async function writeAction(
+  db: Firestore,
+  batch: WriteBatch,
+  plan: Plan,
+  eventId: string,
+  type: EventType,
+  patch: Record<string, unknown>,
+  words: { note?: string; reason?: string } = {},
+  extra: Record<string, unknown> = {},
+) {
+  const { id, ...stored } = plan
+  const uid = plan.ownerId
+  const at = serverTimestamp()
+  const changed = { ...patch, lastEventId: eventId }
+  const after = { ...stored, ...changed } as Stored
+  batch.update(planRef(db, uid, id), changed)
+  batch.set(eventRef(db, uid, id, eventId), { type, at, ownerId: uid, ...words, ...extra })
+  const hidden = plan.private && !STATUS_EVENTS.includes(type)
+  for (const gid of await stillIn(db, uid, plan.groupIds)) {
+    batch.set(copyRef(db, gid, uid, id), groupCopy(after))
+    if (hidden) continue
+    const entry = { type, at, ownerId: uid, planId: id, ...(plan.private ? {} : words) }
+    batch.set(groupEventRef(db, gid, uid, id, eventId), entry)
+  }
+}
+
+export async function act(db: Firestore, uid: string, id: string, action: Action) {
+  const plan = await loadPlan(db, uid, id)
+  if (!plan) throw new Error('plan gone')
+  const batch = writeBatch(db)
+  const eventId = doc(collection(db, 'users', uid, 'plans', id, 'events')).id
+  const now = serverTimestamp()
+  if (action.type === 'update') {
+    const note = action.note?.trim()
+    const current = action.week ? plan.current + 1 : (action.current ?? plan.current)
+    const moved = current !== plan.current
+    if (!moved && !note) throw new Error('nothing to add')
+    await writeAction(db, batch, plan, action.week ?? eventId, moved ? 'progress' : 'note',
+      { current, needsHelp: false, lastUpdateAt: now }, note ? { note } : {}, moved ? { current } : {})
+  } else if (action.type === 'help') {
+    await writeAction(db, batch, plan, eventId, 'help', { needsHelp: true })
+  } else if (action.type === 'done') {
+    await writeAction(db, batch, plan, eventId, 'done',
+      { status: 'done', needsHelp: false, statusChangedAt: now, lastUpdateAt: now })
+  } else if (action.type === 'dropped') {
+    const reason = action.reason.trim()
+    await writeAction(db, batch, plan, eventId, 'dropped',
+      { status: 'dropped', reason, needsHelp: false, statusChangedAt: now }, { reason })
+  } else {
+    await writeAction(db, batch, plan, eventId, 'revived',
+      { status: 'active', reason: null, statusChangedAt: now, lastUpdateAt: now })
+  }
+  await batch.commit()
+}
+
+/** Replaces a plan with a new version, linked to the old one. Returns the new id. */
+export async function changePlan(db: Firestore, uid: string, id: string, input: PlanInput, next = newPlanId(db, uid)) {
+  const old = await loadPlan(db, uid, id)
+  if (!old) throw new Error('plan gone')
+  const groupIds = await stillIn(db, uid, input.groupIds)
+  const batch = writeBatch(db)
+  const eventId = doc(collection(db, 'users', uid, 'plans', id, 'events')).id
+  await writeAction(db, batch, old, eventId, 'changed',
+    { status: 'changed', replacedBy: next, needsHelp: false, statusChangedAt: serverTimestamp() },
+    {}, { replacedBy: next })
+  addPlan(db, batch, uid, next, newPlan(uid, { ...input, groupIds }, old))
+  await batch.commit()
+  return next
 }
 
 const toPlan = (id: string, data: object) => ({ id, ...data }) as Plan
@@ -98,6 +187,8 @@ export async function updatePlan(db: Firestore, uid: string, id: string, input: 
   const member = await stillIn(db, uid, [...new Set([...input.groupIds, ...before.groupIds])])
   const groupIds = input.groupIds.filter((gid) => member.includes(gid))
   const next = { ...fields(input), groupIds, shared: before.shared || groupIds.length > 0 }
+  // Ticks only move by ticking.
+  if (next.type === 'weekly' && before.type === 'weekly') next.current = before.current
   const { id: _id, ...stored } = before
   const after: Stored = { ...stored, ...next }
 
@@ -106,11 +197,10 @@ export async function updatePlan(db: Firestore, uid: string, id: string, input: 
   for (const gid of groupIds) batch.set(copyRef(db, gid, uid, id), groupCopy(after))
   const removed = before.groupIds.filter((gid) => !groupIds.includes(gid))
   for (const gid of removed) batch.delete(copyRef(db, gid, uid, id))
-  // Taken out before the lock: its "added a plan" entry goes too.
-  const entries = await Promise.all(
-    removed.filter((gid) => member.includes(gid)).map((gid) => getDoc(groupEventRef(db, gid, uid, id))),
-  )
-  for (const entry of entries) if (entry.exists()) batch.delete(entry.ref)
+  // Taken out before the lock: its entries go too.
+  for (const gid of removed.filter((g) => member.includes(g))) {
+    for (const entry of await groupEntries(db, gid, uid, id)) batch.delete(entry.ref)
+  }
   await batch.commit()
 }
 
@@ -118,14 +208,14 @@ export async function updatePlan(db: Firestore, uid: string, id: string, input: 
 export async function deletePlan(db: Firestore, uid: string, id: string) {
   const plan = await loadPlan(db, uid, id)
   if (!plan) return
-  const member = await stillIn(db, uid, plan.groupIds)
   const batch = writeBatch(db)
   batch.delete(planRef(db, uid, id))
-  batch.delete(eventRef(db, uid, id))
+  const history = await getDocs(collection(db, 'users', uid, 'plans', id, 'events'))
+  for (const event of history.docs) batch.delete(event.ref)
   for (const gid of plan.groupIds) batch.delete(copyRef(db, gid, uid, id))
-  // Only groups it was created in have an entry to remove.
-  const entries = await Promise.all(member.map((gid) => getDoc(groupEventRef(db, gid, uid, id))))
-  for (const entry of entries) if (entry.exists()) batch.delete(entry.ref)
+  for (const gid of await stillIn(db, uid, plan.groupIds)) {
+    for (const entry of await groupEntries(db, gid, uid, id)) batch.delete(entry.ref)
+  }
   await batch.commit()
 }
 
