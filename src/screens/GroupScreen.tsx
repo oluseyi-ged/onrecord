@@ -122,7 +122,7 @@ export function GroupScreen() {
   }, [stale, profile.focus, person.uid, gid])
 
   if (group === null) return <NotInGroup />
-  const problem = error ?? feed.error ?? mineKnocks.error
+  const problem = error ?? feed.error
   if (problem) return <main className="screen pad"><ErrorText>{problem}</ErrorText></main>
   if (!group || !members || !feed.plans || !feed.events) return <Loading />
   const alone = members.length === 1
@@ -155,6 +155,7 @@ export function GroupScreen() {
       </div>
       <div className="rows">
         {(alone || inviting) && <InvitePanel group={group} />}
+        <ErrorText>{mineKnocks.error}</ErrorText>
         <GroupReach group={group} now={now} />
         <Incoming gid={gid} asks={feed.received.filter((a) =>
           // Gone once its plan is closed or out of the group, its date has passed, or you said no.
