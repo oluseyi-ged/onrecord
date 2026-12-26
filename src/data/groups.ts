@@ -25,6 +25,7 @@ export interface Profile {
   deleting: boolean
   sealedAt?: Timestamp
   hideSeal?: boolean
+  focus?: string | null
 }
 
 export interface Group {
@@ -41,6 +42,7 @@ export interface Member {
   photo: string | null
   joinedAt: Timestamp
   letterSealed: boolean
+  focus?: string | null
 }
 
 export interface Invite {

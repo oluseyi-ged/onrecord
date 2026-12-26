@@ -41,8 +41,14 @@ export async function eraseAccountData(db: Firestore, uid: string) {
     else await updateDoc(user, { groupIds: arrayRemove(gid) })
   }
   // Across every path, so groups left or removed from long ago are included.
-  for (const name of ['events', 'plans'])
+  for (const name of ['events', 'plans', 'cheers', 'asks'])
     await deleteAll(db, await found(query(collectionGroup(db, name), where('ownerId', '==', uid))))
+  await deleteAll(db, await found(query(collectionGroup(db, 'asks'), where('friendId', '==', uid))))
+  // Guesses they made and guesses about them. The words go without ever being read.
+  for (const side of ['authorId', 'subjectId']) {
+    const guesses = await found(query(collection(db, 'predictions'), where(side, '==', uid)))
+    await deleteAll(db, guesses.flatMap((ref) => [doc(ref, 'sealed', 'guess'), ref]))
+  }
   await deleteAll(db, await found(query(collection(db, 'invites'), where('inviterId', '==', uid))))
   await deleteAll(db, [doc(db, 'letters', `${uid}_2027`), doc(db, 'users', uid, 'drafts', 'letter-2027')])
   const last = writeBatch(db)
