@@ -35,6 +35,8 @@ service cloud.firestore {
     // Midnight in Lagos, like the lock: seal up to the end of 31 January, open on 31 December.
     function sealBy() { return timestamp.date(2027, 1, 31) + duration.value(23, 'h'); }
     function letterOpens() { return timestamp.date(2027, 12, 30) + duration.value(23, 'h'); }
+    function quietAfter() { return duration.value(21, 'd'); }
+    function knockEvery() { return duration.value(7, 'd'); }
     function firstWeek() { return timestamp.date(2027, 1, 4); }
     function isLocked(plan) {
       return plan.replaces != null
@@ -254,6 +256,25 @@ service cloud.firestore {
                       || (p.type == 'simple' && p.current in [0, 25, 50, 80])));
       }
 
+      // A friend's nudge on a quiet plan, one per friend. What it shows is worked out when read.
+      match /knocks/{knockerId} {
+        allow create, update: if isMe(knockerId) && knockerId != uid && isActive()
+          && request.resource.data.keys().hasOnly(['ownerId', 'knockerId', 'name', 'gid', 'at'])
+          && request.resource.data.ownerId == uid
+          && request.resource.data.knockerId == knockerId
+          && request.resource.data.name == get(userPath(knockerId)).data.name
+          && request.resource.data.at == request.time
+          && isMember(request.resource.data.gid)
+          && quiet(get(copyPath(request.resource.data.gid, uid, planId)).data)
+          && (resource == null || request.time >= resource.data.at + knockEvery());
+        allow delete: if isDeleting() && (uid == request.auth.uid || knockerId == request.auth.uid);
+        // A private copy has no last update to judge, and is never knocked.
+        function quiet(copy) {
+          return copy.private == false && copy.status == 'active'
+            && request.time >= copy.lastUpdateAt + quietAfter();
+        }
+      }
+
       // History is only ever added to. It goes with its plan, and only before the lock.
       match /events/{eventId} {
         allow read: if isMe(uid);
@@ -436,6 +457,11 @@ service cloud.firestore {
     match /{path=**}/requests/{requestId} {
       allow list: if signedIn() && resource.data.uid == request.auth.uid;
       allow list: if isDeleting() && resource.data.byId == request.auth.uid;
+    }
+    // Knocks on your plans, and the ones you made.
+    match /{path=**}/knocks/{knockId} {
+      allow list: if signedIn()
+        && (resource.data.ownerId == request.auth.uid || resource.data.knockerId == request.auth.uid);
     }
     match /{path=**}/asks/{askId} {
       allow list: if isDeleting()
