@@ -11,7 +11,7 @@ import { usePlans } from './usePlans'
 export function Home() {
   const { person, profile } = useMe()
   const { plans, error } = usePlans(person.uid)
-  const { knocks } = useKnocks('ownerId', person.uid)
+  const { knocks = [], error: knockError } = useKnocks('ownerId', person.uid)
   const now = useNow(1000)
   const knocked = (p: Plan) => {
     const since = isQuiet(p, now) ? standing(knocks, p, p.id) : []
@@ -38,7 +38,7 @@ export function Home() {
             <span className="clock">{countdown(YEAR_LOCK - now)}</span>
           </Link>
         )}
-        {error && <div className="row"><ErrorText>{error}</ErrorText></div>}
+        {(error ?? knockError) && <div className="row"><ErrorText>{error ?? knockError}</ErrorText></div>}
         {!plans && !error && <p className="row" role="status">Loading…</p>}
         {shown?.length === 0 && (
           <div className="empty">

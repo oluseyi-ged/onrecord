@@ -67,7 +67,7 @@ function One({ plan }: { plan: Plan }) {
   const [deleting, setDeleting] = useState(false)
   const [revived, setRevived] = useState(false)
   const said = saidThen(plan, now)
-  const { knocks } = useKnocks('ownerId', person.uid)
+  const { knocks = [], error: knockError } = useKnocks('ownerId', person.uid)
   const knocked = isQuiet(plan, now) ? standing(knocks, plan, plan.id) : []
   const action = useAction()
   const locked = isLocked(plan, now)
@@ -103,7 +103,7 @@ function One({ plan }: { plan: Plan }) {
         </p>
       </header>
       <div className="history">
-        <ErrorText>{error}</ErrorText>
+        <ErrorText>{error ?? knockError}</ErrorText>
         {said && <p className="said">{said}</p>}
         {knocked.length > 0 && <p className="said">{knockedText(knocked)}.</p>}
         {events?.map((event) => (

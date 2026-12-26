@@ -9,7 +9,8 @@ import { ErrorText, errorMessage, useAction } from '../ui'
 export type PlanKnock = Knock & { planId: string }
 
 export function useKnocks(side: 'ownerId' | 'knockerId', uid: string) {
-  const [knocks, setKnocks] = useState<PlanKnock[]>([])
+  // Undefined until loaded, so a button never offers a knock that's already been made.
+  const [knocks, setKnocks] = useState<PlanKnock[]>()
   const [error, setError] = useState<string | null>(null)
   useEffect(
     () =>

@@ -122,7 +122,7 @@ export function GroupScreen() {
   }, [stale, profile.focus, person.uid, gid])
 
   if (group === null) return <NotInGroup />
-  const problem = error ?? feed.error
+  const problem = error ?? feed.error ?? mineKnocks.error
   if (problem) return <main className="screen pad"><ErrorText>{problem}</ErrorText></main>
   if (!group || !members || !feed.plans || !feed.events) return <Loading />
   const alone = members.length === 1
@@ -172,7 +172,7 @@ export function GroupScreen() {
                     <span className="row-meta">{member.name} has gone quiet</span>
                     <span className="quiet-title">{quiet.title}</span>
                   </span>
-                  <KnockButton gid={gid} plan={quiet} mine={mineKnocks.knocks} now={now} />
+                  {mineKnocks.knocks && <KnockButton gid={gid} plan={quiet} mine={mineKnocks.knocks} now={now} />}
                 </li>
               )
             })}
@@ -214,7 +214,7 @@ export function GroupScreen() {
                           Me too
                         </Link>
                       )}
-                      {member.uid !== person.uid && !plan.private && isQuiet(plan, now) && (
+                      {member.uid !== person.uid && !plan.private && isQuiet(plan, now) && mineKnocks.knocks && (
                         <div className="between">
                           <KnockButton gid={gid} plan={plan} mine={mineKnocks.knocks} now={now} />
                         </div>
