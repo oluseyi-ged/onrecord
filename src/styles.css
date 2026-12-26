@@ -252,6 +252,7 @@ fieldset .choice:last-child, form > .choice { border-bottom: var(--line); }
   font-size: 21px;
   font-weight: 750;
 }
+.lock-list .link { flex: none; }
 /* Red means permanent. */
 .btn-record { min-height: 70px; background: var(--red); color: #fff; font-size: 25px; font-weight: 800; }
 .btn-record:hover { background: var(--red); }
@@ -370,3 +371,42 @@ button:disabled.btn-record { opacity: 0.6; }
 .together-label { font-size: 16px; font-weight: 700; }
 .together .plan-title { font-size: clamp(34px, 11vw, 46px); line-height: 0.96; font-weight: 900; font-stretch: 86%; }
 .roll p strong { font-weight: 800; }
+
+/* Phones: a smaller scale, so more than two plans fit on a screen. Touch targets stay 44px or more. */
+@media (max-width: 599px) {
+  :root { --side: 18px; }
+  body { font-size: 16px; line-height: 23px; }
+  h2 { font-size: 18px; }
+  .pad { padding-top: 20px; gap: 20px; }
+  .display, .sage .display { font-size: clamp(36px, 11.5vw, 48px); line-height: 0.95; }
+  .head { padding: 18px var(--side) 12px; }
+  .head h1 { font-size: 28px; line-height: 30px; }
+  .empty { padding-block: 28px; font-size: 22px; line-height: 28px; }
+  .bar { min-height: 64px; }
+  .btn { min-height: 48px; padding-inline: 20px; }
+  .btn-big { min-height: 52px; font-size: 17px; }
+  .btn-record { min-height: 56px; font-size: 20px; }
+  .link { min-height: 44px; font-size: 16px; }
+  .field input, .field select { min-height: 48px; padding-block: 8px; }
+  .row { padding-block: 12px; }
+  .row-link { min-height: 76px; }
+  .row-title { font-size: 22px; line-height: 25px; }
+  .plan-row { min-height: 78px; gap: 8px; padding-block: 12px 10px; }
+  .plan-title, .together .plan-title { font-size: 24px; line-height: 27px; }
+  .plan-meta { font-size: 14px; }
+  .plan-head { min-height: 0; gap: 18px; padding-block: 8px 16px; }
+  .plan-head h1 { font-size: clamp(34px, 10.5vw, 44px); line-height: 0.98; }
+  .history { gap: 14px; padding-block: 16px; }
+  .actions { gap: 6px; padding-bottom: 16px; }
+  .entry, .plan-head p { font-size: 16px; }
+  .entry-title { font-size: 20px; line-height: 24px; }
+  .quiet-title { font-size: 21px; line-height: 24px; }
+  .lock-strip { min-height: 46px; }
+  .clock { font-size: 20px; }
+  .clock-big { font-size: 30px; line-height: 34px; }
+  .lock-list li { min-height: 48px; font-size: 17px; }
+  .drop-title { font-size: clamp(40px, 13vw, 56px); }
+  .big { font-size: 20px; line-height: 27px; }
+  .days { font-size: 17px; line-height: 22px; }
+  .days span { font-size: 72px; line-height: 60px; }
+}
