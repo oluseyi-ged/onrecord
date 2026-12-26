@@ -88,16 +88,19 @@ h2 { font-size: 20px; font-weight: 750; }
   position: sticky;
   bottom: 0;
   display: flex;
+  flex-direction: row-reverse;
   justify-content: space-between;
   align-items: center;
   gap: 14px;
   min-height: 80px;
+  margin-top: auto;
   padding: 0 var(--side) env(safe-area-inset-bottom);
   border-top: var(--line);
   background: var(--paper);
 }
-.bar-end { justify-content: flex-end; }
-
+.bar nav { display: flex; gap: 28px; margin-right: auto; }
+.bar nav a { display: inline-flex; align-items: center; min-height: 48px; color: inherit; font-size: 17px; font-weight: 650; text-underline-offset: 3px; }
+.bar nav a[aria-current='page'] { font-weight: 850; text-decoration-thickness: 4px; }
 .btn, .link {
   font: inherit;
   cursor: pointer;
@@ -224,6 +227,32 @@ h2 { font-size: 20px; font-weight: 750; }
 .entry { display: grid; grid-template-columns: 62px 1fr; gap: 14px; font-size: 17px; line-height: 23px; }
 .entry-date { font-size: 15px; font-weight: 700; }
 .actions { display: flex; flex-direction: column; gap: 10px; padding: 0 var(--side) 24px; }
+
+summary.link { list-style: none; align-self: center; }
+summary.link::-webkit-details-marker { display: none; }
+.more { display: flex; flex-direction: column; }
+.more summary { margin: 0 auto; width: max-content; }
+.actions-more { display: flex; flex-direction: column; gap: 6px; }
+@media (min-width: 900px) { .more summary { display: none; } }
+
+/* Whose plans are showing, on a phone. */
+.who { display: flex; gap: 8px; overflow-x: auto; padding: 10px var(--side); border-top: var(--line); }
+.who button {
+  flex: none;
+  max-width: 60vw;
+  min-height: 44px;
+  overflow: hidden;
+  padding: 0 14px;
+  border: var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 700 16px 'Archivo Variable', system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.who button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 
 /* Forms */
 fieldset { display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -382,7 +411,12 @@ button:disabled.btn-record { opacity: 0.6; }
   .head { padding: 18px var(--side) 12px; }
   .head h1 { font-size: 28px; line-height: 30px; }
   .empty { padding-block: 28px; font-size: 22px; line-height: 28px; }
-  .bar { min-height: 64px; }
+  .bar { flex-direction: column; align-items: stretch; gap: 0; min-height: 0; padding: 0 0 env(safe-area-inset-bottom); }
+  .bar > .btn, .bar > .plan-meta { margin: 10px var(--side); }
+  .bar nav { gap: 0; margin: 0; border-top: var(--line); }
+  .bar > nav:only-child { border-top: 0; }
+  .bar nav a { flex: 1; justify-content: center; min-height: 52px; font-size: 15px; text-decoration: none; }
+  .bar nav a[aria-current='page'] { background: var(--ink); color: var(--paper); }
   .btn { min-height: 48px; padding-inline: 20px; }
   .btn-big { min-height: 52px; font-size: 17px; }
   .btn-record { min-height: 56px; font-size: 20px; }

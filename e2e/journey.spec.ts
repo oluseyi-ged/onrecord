@@ -50,6 +50,18 @@ async function holdsOnDevice(words: string) {
   return false
 }
 
+/** Opens the folded-away actions on a plan, as a person would. */
+async function more(page: Page) {
+  const menu = page.locator('details.more')
+  if ((await menu.getAttribute('open')) === null) await menu.getByText('More', { exact: true }).click()
+}
+
+/** Picks whose plans a phone is showing in a group. */
+async function plansOf(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await page.getByRole('button', { name, exact: true }).click()
+}
+
 test('two people on two phones end up in the same group', async ({ browser }) => {
   test.setTimeout(90_000)
   const ada = await (await browser.newContext()).newPage()
@@ -75,8 +87,8 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByRole('button', { name: 'Join group' }).click()
   await ben.getByRole('button', { name: 'Everyone’s plans' }).click()
   await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
-  await expect(ben.locator('.member h2')).toHaveText(['Ada', 'Ben'])
-  await expect(ada.locator('.member h2')).toHaveText(['Ada', 'Ben'])
+  await expect(ben.locator('.who button')).toHaveText(['You', 'Ada'])
+  await expect(ada.locator('.who button')).toHaveText(['You', 'Ben'])
 
   // Ben adds a plan for the group and a private one.
   await ben.getByRole('link', { name: 'Friends' }).click()
@@ -91,6 +103,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByRole('button', { name: 'Add plan' }).click()
   await expect(ben.getByRole('heading', { name: 'Run a 10k' })).toBeVisible()
   await expect(ben.getByText('6 of 10 km')).toBeVisible()
+  await more(ben)
   await ben.getByRole('link', { name: 'Edit' }).click()
   await ben.getByLabel('Plan', { exact: true }).fill('Run a 12k')
   await ben.getByRole('button', { name: 'Save' }).click()
@@ -103,6 +116,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByLabel('Private').check()
   await expect(ben.getByText('Your friends can’t see this.')).toBeVisible()
   await ben.getByRole('button', { name: 'Add plan' }).click()
+  await more(ben)
   await ben.getByRole('button', { name: 'Delete plan' }).click()
   await ben.getByRole('button', { name: 'Delete plan' }).click()
   await expect(ben.getByRole('link', { name: /Run a 12k/ })).toBeVisible()
@@ -115,8 +129,10 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByLabel('Note (optional)').fill('Legs are dead.')
   await ben.getByRole('button', { name: 'Add update' }).click()
   await expect(ben.getByText('8 of 10 km. Legs are dead.')).toBeVisible()
+  await more(ben)
   await ben.getByRole('button', { name: 'Ask for help' }).click()
   await expect(ben.getByText('Asked for help.', { exact: true })).toBeVisible()
+  await more(ben)
   await ben.getByRole('link', { name: 'Drop it' }).click()
   await ben.getByRole('button', { name: 'Drop it on record' }).click()
   await expect(ben.getByText('Write at least 3 characters.')).toBeVisible()
@@ -133,9 +149,10 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   // Focus, "saw it", an ask to start together and a sealed guess, each seen from the other phone.
   await ben.goto('/')
   await ben.getByRole('link', { name: /Run a 12k/ }).click()
+  await more(ben)
   await ben.getByRole('button', { name: 'Make this month’s focus' }).click()
   await expect(ben.getByRole('button', { name: 'Remove from focus' })).toBeVisible()
-  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await plansOf(ada, 'Ben')
   await expect(ada.getByText('This month’s focus')).toBeVisible()
   await ada.getByRole('button', { name: 'Latest' }).click()
   await ada.getByRole('button', { name: 'Saw it' }).first().click()
@@ -152,7 +169,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ada.getByRole('button', { name: 'Yes' }).click()
   await expect(ada.getByText('You said yes.')).toBeVisible()
   await expect(ben.getByText('Ada said yes.')).toBeVisible()
-  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await plansOf(ada, 'Ben')
   await ada.getByRole('button', { name: 'Guess something about their year' }).click()
   await ada.getByLabel('Your guess about Ben’s year').fill('You will move house.')
   await ada.getByRole('button', { name: 'Seal my guess' }).click()
@@ -177,7 +194,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ada.goto(`/g/${group}`)
   await ada.getByRole('button', { name: 'I’ll do it' }).click()
   await expect(ben.getByText('Ada is your witness.')).toBeVisible()
-  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await plansOf(ada, 'Ben')
   await ada.getByRole('link', { name: 'Propose a plan for everyone' }).click()
   await ada.getByLabel('Plan', { exact: true }).fill('Go to Zanzibar together')
   await ada.getByLabel('Target (optional)').fill('2')
@@ -211,6 +228,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByRole('link', { name: 'Your 2027' }).click()
   await expect(ben.locator('s', { hasText: 'Learn to swim' })).toBeVisible()
   await ben.getByRole('link', { name: /Swim one length/ }).click()
+  await more(ben)
   await ben.getByRole('button', { name: 'Mark as done' }).click()
   await ben.getByRole('button', { name: 'Mark as done' }).click()
   await expect(ben.getByText('Done.', { exact: true })).toBeVisible()
@@ -224,7 +242,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await expect(ben.getByText('Did you do it?')).toBeHidden()
   // Nor may a copy stay behind on the phone, where it could be read before it opens.
   await expect.poll(() => ben.evaluate(holdsOnDevice, 'Did you do it?')).toBe(false)
-  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await plansOf(ada, 'Ben')
   await expect(ada.getByText('letter sealed')).toBeVisible()
   // Ada takes on Ben's goal with her own reason.
   await ada.getByRole('link', { name: 'Me too: Run a 12k' }).click()
@@ -275,7 +293,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await expect(ada.getByText('A goal with Cat’s lot')).toBeVisible()
 
   await ada.goto(`/g/${group}`)
-  await ada.getByRole('link', { name: 'Group settings' }).click()
+  await ada.getByRole('link', { name: 'Manage group' }).click()
   await ada.getByRole('button', { name: 'Remove Ben' }).click()
   await ada.getByRole('button', { name: 'Remove Ben' }).click()
   await expect(ben.getByText('You’re not in this group.')).toBeVisible()
@@ -331,6 +349,7 @@ test('a saved letter survives opening it offline, and a lone account deletes cle
   await other.getByLabel('Plan', { exact: true }).fill('Read more')
   await other.getByLabel('Simple').check()
   await other.getByRole('button', { name: 'Add plan' }).click()
+  await more(other)
   await other.getByRole('button', { name: 'Mark as done' }).click()
   await other.getByRole('button', { name: 'Mark as done' }).click()
   await expect(other.locator('.history').getByText('Done.')).toBeVisible()

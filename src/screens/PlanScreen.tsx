@@ -10,6 +10,7 @@ import { Confirm, ErrorText, errorMessage, Loading, useAction } from '../ui'
 import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanGate } from './PlanGate'
 import { day } from './PlanRow'
+import { useWide } from './useMedia'
 import { useNow } from './useNow'
 import { MyWitness, useWitnesses, waitingFor, witnessFor } from './Witnessing'
 
@@ -74,6 +75,7 @@ function One({ plan }: { plan: Plan }) {
   const { knocks = [], error: knockError } = useKnocks('ownerId', person.uid)
   const knocked = isQuiet(plan, now) ? standing(knocks, plan, plan.id) : []
   const action = useAction()
+  const wide = useWide()
   const locked = isLocked(plan, now)
   const active = plan.status === 'active'
 
@@ -125,6 +127,24 @@ function One({ plan }: { plan: Plan }) {
         {active && (
           <>
             <Link className="btn btn-big" to={`/plans/${plan.id}/update`}>Add an update</Link>
+          </>
+        )}
+        {plan.status === 'dropped' && (
+          <button type="button" className="btn btn-big btn-sage" disabled={action.busy}
+            onClick={() => void action.run(async () => {
+              await act(db, person.uid, plan.id, { type: 'revived' })
+              setRevived(true)
+            })}>
+            Bring it back
+          </button>
+        )}
+        {plan.replacedBy && <Link className="btn" to={`/plans/${plan.replacedBy}`}>See the new plan</Link>}
+        {/* Phones keep the rarer actions folded away; a laptop has room for them. */}
+        <details className="more" open={wide || undefined}>
+          <summary className="link">More</summary>
+          <div className="actions-more">
+        {active && (
+          <>
             <button type="button" className="link" disabled={action.busy}
               onClick={() => void action.run(() =>
                 setFocus(db, person.uid, focused ? null : plan.id, now, profile.groupIds))}>
@@ -145,16 +165,6 @@ function One({ plan }: { plan: Plan }) {
               onConfirm={() => act(db, person.uid, plan.id, { type: 'done' })} />
           </>
         )}
-        {plan.status === 'dropped' && (
-          <button type="button" className="btn btn-big btn-sage" disabled={action.busy}
-            onClick={() => void action.run(async () => {
-              await act(db, person.uid, plan.id, { type: 'revived' })
-              setRevived(true)
-            })}>
-            Bring it back
-          </button>
-        )}
-        {plan.replacedBy && <Link className="btn" to={`/plans/${plan.replacedBy}`}>See the new plan</Link>}
         <Link className="link" to={`/plans/${plan.id}/edit`}>
           {locked ? 'Who can see it' : 'Edit'}
         </Link>
@@ -162,6 +172,8 @@ function One({ plan }: { plan: Plan }) {
           <Confirm label="Delete plan" action="Delete plan"
             question="It will be gone for good, from your record and your groups." onConfirm={remove} />
         )}
+          </div>
+        </details>
       </div>
     </main>
   )

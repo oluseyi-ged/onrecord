@@ -19,6 +19,7 @@ import { useFeed } from './useFeed'
 import { useGroup } from './useGroup'
 import { useWide } from './useMedia'
 import { useNow } from './useNow'
+import { Nav } from './Nav'
 import { useWitnesses, waitingFor, WitnessRow } from './Witnessing'
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
@@ -110,6 +111,7 @@ export function GroupScreen() {
   const talked = useWitnesses('witnessId', person.uid)
   const together = useTogether(gid)
   const [inviting, setInviting] = useState(false)
+  const [who, setWho] = useState<string>()
   const wide = useWide()
   const [picked, setView] = useState<'latest' | 'plans'>()
   // A laptop has room for everyone side by side, so it opens there.
@@ -137,6 +139,10 @@ export function GroupScreen() {
   const witnessOf = (plan: Plan) =>
     witnessed.witnesses?.find((w) => `${w.ownerId}_${w.planId}` === plan.id)
 
+  // A phone shows one person at a time: you first, then in the order people joined.
+  const phoneOrder = [...members].sort((a, b) => Number(b.uid === person.uid) - Number(a.uid === person.uid))
+  const shown = phoneOrder.find((m) => m.uid === who) ?? phoneOrder[0]
+
   const roleOf = (m: Member) =>
     [m.uid === person.uid && 'You', m.uid === group.adminId && 'admin', m.letterSealed && 'letter sealed',
       `joined ${day.format(m.joinedAt.toDate())}`].filter(Boolean).join(', ')
@@ -151,6 +157,9 @@ export function GroupScreen() {
               Invite
             </button>
           )}
+          <Link className="link" to={`/g/${gid}/settings`} aria-label="Manage group">
+            Manage
+          </Link>
           {wide && <Link className="btn" to="/plans/new">Add a plan</Link>}
         </div>
       </header>
@@ -207,8 +216,18 @@ export function GroupScreen() {
             })}
           </ul>
         ) : (
+          <>
+          {!wide && !alone && (
+            <div className="who" role="group" aria-label="Whose plans">
+              {phoneOrder.map((m) => (
+                <button key={m.uid} type="button" aria-pressed={m === shown} onClick={() => setWho(m.uid)}>
+                  {m.uid === person.uid ? 'You' : m.name}
+                </button>
+              ))}
+            </div>
+          )}
           <ul className="everyone">
-            {members.map((member) => {
+            {(wide ? members : [shown]).map((member) => {
               const focus = focusedPlan(member.focus, now)
               const focused = (p: Plan) => p.id === `${member.uid}_${focus}` && p.status === 'active' && !p.private
               const theirs = plans
@@ -249,6 +268,7 @@ export function GroupScreen() {
               )
             })}
           </ul>
+          </>
         )}
       </div>
       {view === 'plans' && !alone && (
@@ -256,14 +276,7 @@ export function GroupScreen() {
           <Link className="link" to={`/g/${gid}/together/new`}>Propose a plan for everyone</Link>
         </p>
       )}
-      <nav className="bar">
-        <Link className="link" to="/friends">
-          Friends
-        </Link>
-        <Link className="link" to={`/g/${gid}/settings`}>
-          Group settings
-        </Link>
-      </nav>
+      <Nav />
     </main>
   )
 }

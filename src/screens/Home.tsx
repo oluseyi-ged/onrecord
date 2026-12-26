@@ -5,6 +5,7 @@ import { REVIEW_OPENS } from '../review'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
 import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
+import { Nav } from './Nav'
 import { PlanRow } from './PlanRow'
 import { RollCallStrip } from './RollCall'
 import { useWitnesses, waitingFor, witnessFor } from './Witnessing'
@@ -69,13 +70,7 @@ export function Home() {
           </p>
         )}
       </div>
-      <nav className="bar">
-        <Link className="link" to="/friends">
-          Friends
-        </Link>
-        <Link className="link" to="/settings">
-          Settings
-        </Link>
+      <Nav>
         {active < PLAN_LIMITS.active ? (
           <Link className="btn" to="/plans/new">
             Add a plan
@@ -83,7 +78,7 @@ export function Home() {
         ) : (
           <span className="plan-meta">{PLAN_LIMITS.active} active, the most</span>
         )}
-      </nav>
+      </Nav>
     </main>
   )
 }

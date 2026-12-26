@@ -1,6 +1,5 @@
 import { signOut } from 'firebase/auth'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
 import { renameSelf } from '../data/groups'
 import { setHideSeal, showSealed } from '../data/letter'
 import { markDeleting } from '../data/account'
@@ -8,6 +7,7 @@ import { auth, db } from '../firebase'
 import { useMe } from '../session'
 import { ErrorText, Field, useAction } from '../ui'
 import { displayNameError, LIMITS } from '../validate'
+import { Nav } from './Nav'
 import { SignInAgain } from './reauth'
 
 export function Settings() {
@@ -31,9 +31,6 @@ export function Settings() {
     <main className="screen">
       <header className="head">
         <h1>Settings</h1>
-        <Link className="link" to="/">
-          Your 2027
-        </Link>
       </header>
       <div className="rows">
         <form className="row stack" onSubmit={submit} noValidate>
@@ -77,6 +74,7 @@ export function Settings() {
           )}
         </div>
       </div>
+      <Nav />
     </main>
   )
 }

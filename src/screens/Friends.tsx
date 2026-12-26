@@ -5,6 +5,7 @@ import { db } from '../firebase'
 import { useMe } from '../session'
 import { ErrorText, errorMessage } from '../ui'
 import { LIMITS } from '../validate'
+import { Nav } from './Nav'
 import { MyRequests } from './Reached'
 
 export function Friends() {
@@ -28,9 +29,6 @@ export function Friends() {
     <main className="screen">
       <header className="head">
         <h1>Friends</h1>
-        <Link className="link" to="/">
-          Your 2027
-        </Link>
       </header>
       <div className="rows">
         {error && <div className="row"><ErrorText>{error}</ErrorText></div>}
@@ -50,13 +48,13 @@ export function Friends() {
           </Link>
         ))}
       </div>
-      {profile.groupIds.length < LIMITS.groupsPerPerson && (
-        <nav className="bar bar-end">
+      <Nav>
+        {profile.groupIds.length < LIMITS.groupsPerPerson && (
           <Link className="btn" to="/groups/new">
             Create a group
           </Link>
-        </nav>
-      )}
+        )}
+      </Nav>
     </main>
   )
 }
