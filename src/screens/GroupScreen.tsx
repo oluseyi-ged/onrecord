@@ -6,7 +6,7 @@ import { InvitePanel } from './InvitePanel'
 import { NotInGroup } from './NotInGroup'
 import { useGroup } from './useGroup'
 
-const joined = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' })
+const joined = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
 
 export function GroupScreen() {
   const { gid = '' } = useParams()

@@ -9,3 +9,6 @@ test-results/
 playwright-report/
 .firebase/
 .DS_Store
+# Firebase service account keys: full access, never commit
+*firebase-adminsdk*.json
+service-account*.json
