@@ -59,8 +59,7 @@ export const SIMPLE_STEPS = [
   { value: 80, label: 'Nearly there' },
 ] as const
 export const DEFAULT_FINISH = '2027-12-31'
-export const PRIVACY_NOTE =
-  'Your friends can’t see this. The person who runs OnRecord technically could, but won’t look.'
+export const PRIVACY_NOTE = 'Your friends can’t see this.'
 
 /** Midnight in Lagos. firestore.rules holds the same instant and is what enforces it. */
 export const YEAR_LOCK = Date.parse('2026-12-31T23:00:00Z')

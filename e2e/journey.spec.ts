@@ -101,7 +101,7 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByLabel('Plan', { exact: true }).fill('A secret thing')
   await ben.getByLabel('Simple').check()
   await ben.getByLabel('Private').check()
-  await expect(ben.getByText('technically could')).toBeVisible()
+  await expect(ben.getByText('Your friends can’t see this.')).toBeVisible()
   await ben.getByRole('button', { name: 'Add plan' }).click()
   await ben.getByRole('button', { name: 'Delete plan' }).click()
   await ben.getByRole('button', { name: 'Delete plan' }).click()

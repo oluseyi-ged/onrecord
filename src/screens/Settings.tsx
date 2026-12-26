@@ -5,7 +5,6 @@ import { renameSelf } from '../data/groups'
 import { setHideSeal, showSealed } from '../data/letter'
 import { markDeleting } from '../data/account'
 import { auth, db } from '../firebase'
-import { PRIVACY_NOTE } from '../plan'
 import { useMe } from '../session'
 import { ErrorText, Field, useAction } from '../ui'
 import { displayNameError, LIMITS } from '../validate'
@@ -57,7 +56,7 @@ export function Settings() {
           </label>
           <ErrorText>{seal.error}</ErrorText>
         </div>
-        <p className="row">{PRIVACY_NOTE}</p>
+        <p className="row">Your friends can’t see your private plans or your letter.</p>
         <div className="row">
           <button type="button" className="link" onClick={() => void signOut(auth)}>
             Sign out
