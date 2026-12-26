@@ -213,8 +213,9 @@ export async function removeMember(db: Firestore, gid: string, uid: string) {
 /** Requests to join, goals shared with other groups, and group plans with their history. */
 async function closeOutside(db: Firestore, gid: string) {
   for (const plan of (await getDocs(collection(db, 'groups', gid, 'together'))).docs) {
-    for (const event of (await getDocs(collection(plan.ref, 'events'))).docs) await deleteDoc(event.ref)
+    // The plan goes first: its lines can't be removed while it stands.
     await deleteDoc(plan.ref)
+    for (const event of (await getDocs(collection(plan.ref, 'events'))).docs) await deleteDoc(event.ref)
   }
   const found = await Promise.all([
     getDocs(collection(db, 'groups', gid, 'requests')),

@@ -36,10 +36,15 @@ export function useWitnesses(field: 'ownerId' | 'witnessId' | 'gid', value: stri
   return { witnesses, error }
 }
 
-/** The name a finished plan is still waiting on. After a week it simply shows as done. */
+/** Your own plan's witness. One asked through a group the plan has since left doesn't count. */
+export const witnessFor = (witnesses: PlanWitness[] | undefined, plan: Plan) =>
+  witnesses?.find((w) => w.planId === plan.id && plan.groupIds.includes(w.gid))
+
+/** What a finished plan says until its witness confirms. After a week it simply shows as done. */
 export function waitingFor(witness: PlanWitness | undefined, plan: Plan, now: number) {
   if (!witness || plan.status !== 'done' || witness.answer !== 'yes' || witness.confirmed === 'yes') return
-  if (now - plan.statusChangedAt.toMillis() < WITNESS_DAYS * 86_400_000) return witness.witnessName
+  if (now - plan.statusChangedAt.toMillis() >= WITNESS_DAYS * 86_400_000) return
+  return witness.talk ? `${witness.witnessName} wants to talk first` : `Done, waiting for ${witness.witnessName}`
 }
 
 /** On your own plan: who is your witness, or asking someone to be. */
@@ -66,6 +71,8 @@ export function MyWitness({ plan, witness }: { plan: Plan; witness?: PlanWitness
 
   if (plan.private || !plan.groupIds.length) return null
   if (witness) {
+    // Once it's done, only an answer worth reading is shown.
+    if (!active && !witness.confirmed && !witness.talk) return null
     const name = witness.witnessName
     return (
       <div className="stack notice">
@@ -98,6 +105,8 @@ export function MyWitness({ plan, witness }: { plan: Plan; witness?: PlanWitness
         choices.map(({ group, member }) => (
           <button key={member.uid} type="button" className="link" disabled={action.busy}
             onClick={() => void action.run(async () => {
+              // A record left from a group this plan has since left would block the new one.
+              await dismissWitness(db, person.uid, plan.id)
               await askWitness(db, person.uid, plan.id, member, group.id)
               setChoices(undefined)
             })}>

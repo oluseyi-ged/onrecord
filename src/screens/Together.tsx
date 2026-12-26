@@ -4,17 +4,17 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { Member } from '../data/groups'
 import { move, propose, withdrawTogether, type Move, type Together, type TogetherEvent } from '../data/together'
-import { db } from '../firebase'
+import { db, watchDoc } from '../firebase'
 import { YEAR_LOCK } from '../plan'
 import { useMe } from '../session'
 import { Confirm, ErrorText, errorMessage, Field, Loading, TextArea, useAction } from '../ui'
 import { NotInGroup } from './NotInGroup'
-import { day } from './PlanRow'
 import { useGroup } from './useGroup'
 import { useNow } from './useNow'
 
 const month = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' })
 const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const finish = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 const estimate = { serverTimestamps: 'estimate' } as const
 
 export function useTogether(gid: string) {
@@ -71,7 +71,7 @@ function line(event: TogetherEvent, plan: Together) {
     case 'left':
       return `${event.name} stepped out.${quoted(event.reason)}`
     case 'progress':
-      return `${event.name}: ${event.current} of ${plan.target} ${plan.unit}.${quoted(event.note)}`
+      return `${event.name}: ${`${event.current} of ${plan.target} ${plan.unit}`.trim()}.${quoted(event.note)}`
     case 'note':
       return `${event.name}:${quoted(event.note)}`
     default:
@@ -131,7 +131,7 @@ function One({ gid, plan, members }: { gid: string; plan: Together; members: Mem
         <h1>{!plan.done && names.length === 0 ? <s className="dropped">{plan.title}</s> : plan.title}</h1>
         <p>
           <span>{progress(plan) || (names.length ? 'On' : 'Dropped')}</span>
-          <span>By {day.format(new Date(plan.finishBy))}</span>
+          <span>By {finish.format(new Date(plan.finishBy))}</span>
         </p>
       </header>
       <div className="history">
@@ -199,7 +199,7 @@ export function TogetherScreen() {
 
   useEffect(
     () =>
-      onSnapshot(
+      watchDoc(
         doc(db, 'groups', gid, 'together', tid),
         (snap) => setPlan(snap.exists() ? ({ id: snap.id, ...snap.data(estimate) } as Together) : null),
         () => setPlan(null),

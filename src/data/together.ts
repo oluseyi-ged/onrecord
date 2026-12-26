@@ -1,5 +1,7 @@
 // One plan a whole group can get in on. Every change goes with a line in its history.
-import { collection, doc, getDocs, serverTimestamp, writeBatch, type Firestore, type Timestamp } from 'firebase/firestore'
+import {
+  arrayRemove, arrayUnion, collection, doc, getDocs, serverTimestamp, writeBatch, type Firestore, type Timestamp,
+} from 'firebase/firestore'
 import type { Person } from './groups'
 
 export interface Together {
@@ -68,9 +70,9 @@ export async function move(db: Firestore, gid: string, plan: Together, by: Perso
   const at = serverTimestamp()
   const patch: Record<string, unknown> = { lastEventId: event.id }
   const words: Record<string, unknown> = {}
-  if (step.type === 'joined') patch.inIds = [...plan.inIds, by.uid]
+  if (step.type === 'joined') patch.inIds = arrayUnion(by.uid)
   if (step.type === 'left') {
-    patch.inIds = plan.inIds.filter((uid) => uid !== by.uid)
+    patch.inIds = arrayRemove(by.uid)
     words.reason = step.reason.trim()
   }
   if (step.type === 'done') Object.assign(patch, { done: true, lastUpdateAt: at })

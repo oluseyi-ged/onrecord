@@ -1,5 +1,6 @@
 import { onSnapshot } from 'firebase/firestore'
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { answer, ANSWER_LIMIT, answersOf, hasAnswered, type Answer } from '../data/rollcall'
 import { db } from '../firebase'
 import { rollCall } from '../plan'
@@ -80,6 +81,31 @@ function Call({ gid, month, closes, open }: { gid: string; month: string; closes
       {answered && <Answers gid={gid} month={month} />}
     </div>
   )
+}
+
+/** Home's reminder: shown until you've answered in every group. */
+export function RollCallStrip({ now }: { now: number }) {
+  const { person, profile } = useMe()
+  const current = rollCall(now)
+  const month = current?.open ? current.month : null
+  const groups = profile.groupIds.join()
+  const [due, setDue] = useState(false)
+
+  useEffect(() => {
+    if (!month || !groups) return
+    Promise.all(groups.split(',').map((gid) => hasAnswered(db, gid, month, person.uid))).then(
+      (answered) => setDue(answered.includes(false)),
+      // It's only a reminder; the group screen shows its own errors.
+      () => setDue(true),
+    )
+  }, [month, groups, person.uid])
+
+  return month && groups && due ? (
+    <Link className="lock-strip" to="/friends">
+      <span>Roll call is open</span>
+      <span>How far?</span>
+    </Link>
+  ) : null
 }
 
 export function RollCall({ gid, now }: { gid: string; now: number }) {

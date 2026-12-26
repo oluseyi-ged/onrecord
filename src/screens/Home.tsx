@@ -1,11 +1,12 @@
 import { Link } from 'react-router'
 import { focusedPlan } from '../data/extras'
-import { countdown, PLAN_LIMITS, rollCall, YEAR_LOCK, type Plan } from '../plan'
+import { countdown, PLAN_LIMITS, YEAR_LOCK, type Plan } from '../plan'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
 import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanRow } from './PlanRow'
-import { useWitnesses, waitingFor } from './Witnessing'
+import { RollCallStrip } from './RollCall'
+import { useWitnesses, waitingFor, witnessFor } from './Witnessing'
 import { useNow } from './useNow'
 import { usePlans } from './usePlans'
 
@@ -43,12 +44,7 @@ export function Home() {
         {(error ?? knockError ?? witnessError) && (
           <div className="row"><ErrorText>{error ?? knockError ?? witnessError}</ErrorText></div>
         )}
-        {rollCall(now)?.open && profile.groupIds.length > 0 && (
-          <Link className="lock-strip" to="/friends">
-            <span>Roll call is open</span>
-            <span>How far?</span>
-          </Link>
-        )}
+        <RollCallStrip now={now} />
         {!plans && !error && <p className="row" role="status">Loading…</p>}
         {shown?.length === 0 && (
           <div className="empty">
@@ -57,7 +53,7 @@ export function Home() {
         )}
         {shown?.map((plan) => (
           <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`} focus={focused(plan)} knocked={knocked(plan)}
-            waiting={waitingFor(witnesses?.find((w) => w.planId === plan.id), plan, now)}
+            waiting={waitingFor(witnessFor(witnesses, plan), plan, now)}
             was={plans?.find((p) => p.id === plan.replaces)?.title} />
         ))}
         {!!shown?.length && (

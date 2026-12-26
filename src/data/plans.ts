@@ -1,5 +1,5 @@
 import {
-  collection,
+  collection, deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore'
 import { STATUS_EVENTS, type EventType, type Plan, type PlanInput } from '../plan'
 import { withdrawAsk } from './asks'
-import { dismissWitness } from './witness'
+import { dismissWitness, witnessRef } from './witness'
 
 const planRef = (db: Firestore, uid: string, id: string) => doc(db, 'users', uid, 'plans', id)
 const eventRef = (db: Firestore, uid: string, id: string, eventId = 'created') =>
@@ -227,6 +227,7 @@ export async function deletePlan(db: Firestore, uid: string, id: string) {
   await batch.commit()
   for (const gid of plan.groupIds) await withdrawAsk(db, gid, `${uid}_${id}`)
   await dismissWitness(db, uid, id)
+  await deleteDoc(witnessRef(db, uid, id, 'talk'))
 }
 
 /** Adds the removal of someone's plan copies to a batch that takes them out of a group. */

@@ -291,8 +291,9 @@ service cloud.firestore {
                 && get(planPath(uid, planId)).data.status == 'done'));
         // Once the plan is done the owner can't drop the witness to stop it waiting.
         allow delete: if (isDeleting() && (uid == request.auth.uid || resource.data.witnessId == request.auth.uid))
-          || (isMe(uid) && docId == 'one'
-              && (!exists(planPath(uid, planId)) || get(planPath(uid, planId)).data.status == 'active'));
+          || (isMe(uid)
+              && (!exists(planPath(uid, planId))
+                  || (docId == 'one' && get(planPath(uid, planId)).data.status == 'active')));
       }
 
       // A friend's nudge on a quiet plan, one per friend. What it shows is worked out when read.
@@ -925,7 +926,10 @@ service cloud.firestore {
         allow create: if signedIn() && isActive() && isMember(gid)
           && !exists(historyPath(eventId))
           && getAfter(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data.lastEventId == eventId
-          && line(request.resource.data);
+          && line(request.resource.data)
+          // Not into the gap a deleted account left at the end of the history.
+          && (request.resource.data.type == 'proposed'
+              || get(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data.lastEventId != eventId);
         function line(e) {
           let base = ['type', 'ownerId', 'name', 'at'];
           return e.ownerId == request.auth.uid
@@ -944,7 +948,7 @@ service cloud.firestore {
         }
         allow delete: if signedIn()
           && ((isDeleting() && resource.data.ownerId == request.auth.uid)
-              || onlyMember()
+              || (onlyMember() && !existsAfter(/databases/$(database)/documents/groups/$(gid)/together/$(planId)))
               || (!existsAfter(/databases/$(database)/documents/groups/$(gid)/together/$(planId))
                   && get(/databases/$(database)/documents/groups/$(gid)/together/$(planId)).data.createdBy
                        == request.auth.uid

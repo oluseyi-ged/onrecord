@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, updateDoc, type Firestore } from 'firebase/firestore'
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, type Firestore } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { eraseAccountData, markDeleting } from '../src/data/account'
 import * as groups from '../src/data/groups'
@@ -151,6 +151,51 @@ describe('group plan', () => {
       await groups.leaveGroup(ada, 'ada', gid)
       expect([await left('together'), (await left('events')).filter((e) => 'name' in e && 'type' in e
         && (e as { type: string }).type === 'proposed')]).toEqual([[], []])
+    })
+  })
+
+  describe('found in review', () => {
+    beforeAll(() => load())
+    beforeEach(() => env.clearFirestore())
+    const lines = (db: Firestore, gid: string, id: string) => collection(db, 'groups', gid, 'together', id, 'events')
+
+    test('the last one left can’t cut single lines out of a plan’s history', async () => {
+      const { ada, ben, cat, gid } = await world()
+      const id = await together.propose(ada, gid, person('ada'), trip)
+      await together.move(ben, gid, await load1(ben, gid, id), person('ben'), { type: 'joined' })
+      await groups.leaveGroup(ben, 'ben', gid)
+      await groups.leaveGroup(cat, 'cat', gid)
+      for (const one of (await getDocs(lines(ada, gid, id))).docs) await assertFails(deleteDoc(one.ref))
+    })
+
+    test('a line can’t be written into the gap a deleted account left', async () => {
+      const { ada, ben, cat, gid } = await world()
+      const id = await together.propose(ada, gid, person('ada'), trip)
+      await together.move(ben, gid, await load1(ben, gid, id), person('ben'), { type: 'joined' })
+      const gap = (await getDoc(doc(ada, 'groups', gid, 'together', id))).data()!.lastEventId as string
+      await erase('ben')
+      await assertFails(setDoc(doc(lines(cat, gid, id), gap),
+        { type: 'done', ownerId: 'cat', name: 'cat', at: serverTimestamp() }))
+    })
+
+    test('two people can get in at the same moment', async () => {
+      const { ada, ben, cat, gid } = await world()
+      const id = await together.propose(ada, gid, person('ada'), trip)
+      const before = await load1(ada, gid, id)
+      await together.move(ben, gid, before, person('ben'), { type: 'joined' })
+      await assertSucceeds(together.move(cat, gid, before, person('cat'), { type: 'joined' }))
+      await assertSucceeds(together.move(ben, gid, before, person('ben'), { type: 'left', reason: 'Busy' }))
+      expect((await load1(ada, gid, id)).inIds).toEqual(['ada', 'cat'])
+    })
+
+    test('deleting a plan takes both witness records', async () => {
+      const { ada, ben, gid, open } = await world()
+      await witness.askWitness(ada, 'ada', open, person('ben'), gid)
+      await witness.answerWitness(ben, 'ada', open, 'yes')
+      await plans.act(ada, 'ada', open, { type: 'done' })
+      await witness.talkFirst(ben, 'ada', open, 'ben')
+      await plans.deletePlan(ada, 'ada', open)
+      expect(await left('witness')).toEqual([])
     })
   })
 

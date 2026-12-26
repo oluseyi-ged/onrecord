@@ -46,7 +46,7 @@ export function PlanRow({ plan, now, to, was, focus, knocked, waiting }: {
             ) : (
               <>
                 <span>
-                  {waiting ? `Done, waiting for ${waiting}` : plan.status === 'done' ? 'Done' : hidden ? 'Active' : progressText(plan, now)}
+                  {waiting ?? (plan.status === 'done' ? 'Done' : hidden ? 'Active' : progressText(plan, now))}
                   {!hidden && plan.private && ', private'}
                   {plan.needsHelp && active && ', asked for help'}
                 </span>

@@ -11,7 +11,7 @@ import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanGate } from './PlanGate'
 import { day } from './PlanRow'
 import { useNow } from './useNow'
-import { MyWitness, useWitnesses, waitingFor } from './Witnessing'
+import { MyWitness, useWitnesses, waitingFor, witnessFor } from './Witnessing'
 
 const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const finish = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
@@ -69,7 +69,7 @@ function One({ plan }: { plan: Plan }) {
   const [revived, setRevived] = useState(false)
   const said = saidThen(plan, now)
   const { witnesses, error: witnessError } = useWitnesses('ownerId', person.uid)
-  const witness = witnesses?.find((w) => w.planId === plan.id)
+  const witness = witnessFor(witnesses, plan)
   const waiting = waitingFor(witness, plan, now)
   const { knocks = [], error: knockError } = useKnocks('ownerId', person.uid)
   const knocked = isQuiet(plan, now) ? standing(knocks, plan, plan.id) : []
@@ -100,8 +100,8 @@ function One({ plan }: { plan: Plan }) {
         </h1>
         <p>
           <span>
-            {waiting ? `Done, waiting for ${waiting}` : plan.status === 'active' ? progressText(plan, now)
-              : { done: 'Done', dropped: 'Dropped', changed: 'Changed' }[plan.status]}
+            {waiting ?? (plan.status === 'active' ? progressText(plan, now)
+              : { done: 'Done', dropped: 'Dropped', changed: 'Changed' }[plan.status])}
           </span>
           <span>By {finish.format(new Date(plan.finishBy))}</span>
         </p>
