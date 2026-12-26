@@ -13,10 +13,13 @@ import { NotInGroup } from './NotInGroup'
 import { day, PlanRow } from './PlanRow'
 import { isQuiet, KnockButton, useKnocks } from './Knocking'
 import { GroupReach } from './Reaching'
+import { RollCall } from './RollCall'
+import { TogetherRow, useTogether } from './Together'
 import { useFeed } from './useFeed'
 import { useGroup } from './useGroup'
 import { useWide } from './useMedia'
 import { useNow } from './useNow'
+import { useWitnesses, waitingFor, WitnessRow } from './Witnessing'
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 
@@ -103,6 +106,9 @@ export function GroupScreen() {
   const feed = useFeed(gid, person.uid)
   const now = useNow()
   const mineKnocks = useKnocks('knockerId', person.uid)
+  const witnessed = useWitnesses('gid', gid)
+  const talked = useWitnesses('witnessId', person.uid)
+  const together = useTogether(gid)
   const [inviting, setInviting] = useState(false)
   const wide = useWide()
   const [picked, setView] = useState<'latest' | 'plans'>()
@@ -128,6 +134,8 @@ export function GroupScreen() {
   const alone = members.length === 1
   const names = new Map(members.map((m) => [m.uid, m.name]))
   const plans = [...feed.plans.values()].sort((a, b) => a.createdAt.toMillis() - b.createdAt.toMillis())
+  const witnessOf = (plan: Plan) =>
+    witnessed.witnesses?.find((w) => `${w.ownerId}_${w.planId}` === plan.id)
 
   const roleOf = (m: Member) =>
     [m.uid === person.uid && 'You', m.uid === group.adminId && 'admin', m.letterSealed && 'letter sealed',
@@ -155,7 +163,17 @@ export function GroupScreen() {
       </div>
       <div className="rows">
         {(alone || inviting) && <InvitePanel group={group} />}
-        <ErrorText>{mineKnocks.error}</ErrorText>
+        <ErrorText>{mineKnocks.error ?? witnessed.error ?? talked.error ?? together.error}</ErrorText>
+        {together.plans?.map((plan) => <TogetherRow key={plan.id} gid={gid} plan={plan} members={members} />)}
+        <RollCall gid={gid} now={now} />
+        {witnessed.witnesses?.filter((w) => w.witnessId === person.uid).map((witness) => {
+          const plan = feed.plans?.get(`${witness.ownerId}_${witness.planId}`)
+          const talk = !!talked.witnesses?.some((t) => t.planId === witness.planId && t.talk)
+          return plan && (
+            <WitnessRow key={plan.id} witness={{ ...witness, talk }} plan={plan} now={now}
+              name={names.get(witness.ownerId) ?? 'Someone'} />
+          )
+        })}
         <GroupReach group={group} now={now} />
         <Incoming gid={gid} asks={feed.received.filter((a) =>
           // Gone once its plan is closed or out of the group, its date has passed, or you said no.
@@ -207,6 +225,7 @@ export function GroupScreen() {
                   {theirs.map((plan) => (
                     <Fragment key={plan.id}>
                       <PlanRow plan={plan} now={now} focus={focused(plan)}
+                        waiting={waitingFor(witnessOf(plan), plan, now)}
                         was={plans.find((p) => p.id === `${plan.ownerId}_${plan.replaces}`)?.title} />
                       {member.uid !== person.uid && !plan.private && plan.status === 'active' && (
                         // Their goal, your own reason: the why is left for you to write.
@@ -232,6 +251,11 @@ export function GroupScreen() {
           </ul>
         )}
       </div>
+      {view === 'plans' && !alone && (
+        <p className="row">
+          <Link className="link" to={`/g/${gid}/together/new`}>Propose a plan for everyone</Link>
+        </p>
+      )}
       <nav className="bar">
         <Link className="link" to="/friends">
           Friends

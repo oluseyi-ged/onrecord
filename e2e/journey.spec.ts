@@ -75,8 +75,8 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.getByRole('button', { name: 'Join group' }).click()
   await ben.getByRole('button', { name: 'Everyone’s plans' }).click()
   await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
-  await expect(ben.getByRole('heading', { level: 2 })).toHaveText(['Ada', 'Ben'])
-  await expect(ada.getByRole('heading', { level: 2 })).toHaveText(['Ada', 'Ben'])
+  await expect(ben.locator('.member h2')).toHaveText(['Ada', 'Ben'])
+  await expect(ada.locator('.member h2')).toHaveText(['Ada', 'Ben'])
 
   // Ben adds a plan for the group and a private one.
   await ben.getByRole('link', { name: 'Friends' }).click()
@@ -168,6 +168,30 @@ test('two people on two phones end up in the same group', async ({ browser }) =>
   await ben.goto('/')
   await expect(ben.getByText('Ada knocked')).toBeVisible()
   await expect(ben.getByText('Quiet for 30 days')).toBeVisible()
+
+  // Ada witnesses Ben's plan, and they share one plan for the whole group.
+  await ben.getByRole('link', { name: /Run a 12k/ }).click()
+  await ben.getByRole('button', { name: 'Ask someone to be your witness' }).click()
+  await ben.getByRole('button', { name: 'Ask Ada' }).click()
+  await expect(ben.getByText('You asked Ada to be your witness.')).toBeVisible()
+  await ada.goto(`/g/${group}`)
+  await ada.getByRole('button', { name: 'I’ll do it' }).click()
+  await expect(ben.getByText('Ada is your witness.')).toBeVisible()
+  await ada.getByRole('button', { name: 'Everyone’s plans' }).click()
+  await ada.getByRole('link', { name: 'Propose a plan for everyone' }).click()
+  await ada.getByLabel('Plan', { exact: true }).fill('Go to Zanzibar together')
+  await ada.getByLabel('Target (optional)').fill('2')
+  await ada.getByLabel('Unit').fill('passports')
+  await ada.getByRole('button', { name: 'Propose it' }).click()
+  await expect(ada.getByText('In: Ada.')).toBeVisible()
+  await ben.goto(`/g/${group}`)
+  await ben.getByRole('link', { name: /Go to Zanzibar together/ }).click()
+  await ben.getByRole('button', { name: 'I’m in' }).click()
+  await ben.getByLabel(/Where are you all now/).fill('1')
+  await ben.getByRole('button', { name: 'Add update' }).click()
+  await expect(ben.getByText('Ben: 1 of 2 passports.')).toBeVisible()
+  await ada.goto(`/g/${group}`)
+  await expect(ada.getByRole('link', { name: /Go to Zanzibar together.*1 of 2 passports/ })).toBeVisible()
 
   // Done, and a fresh plan shows the other ways in.
   await ben.goto('/plans/new')

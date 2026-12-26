@@ -1,10 +1,11 @@
 import { Link } from 'react-router'
 import { focusedPlan } from '../data/extras'
-import { countdown, PLAN_LIMITS, YEAR_LOCK, type Plan } from '../plan'
+import { countdown, PLAN_LIMITS, rollCall, YEAR_LOCK, type Plan } from '../plan'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
 import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanRow } from './PlanRow'
+import { useWitnesses, waitingFor } from './Witnessing'
 import { useNow } from './useNow'
 import { usePlans } from './usePlans'
 
@@ -13,6 +14,7 @@ export function Home() {
   const { plans, error } = usePlans(person.uid)
   const { knocks = [], error: knockError } = useKnocks('ownerId', person.uid)
   const now = useNow(1000)
+  const { witnesses, error: witnessError } = useWitnesses('ownerId', person.uid)
   const knocked = (p: Plan) => {
     const since = isQuiet(p, now) ? standing(knocks, p, p.id) : []
     return since.length ? knockedText(since) : undefined
@@ -38,7 +40,15 @@ export function Home() {
             <span className="clock">{countdown(YEAR_LOCK - now)}</span>
           </Link>
         )}
-        {(error ?? knockError) && <div className="row"><ErrorText>{error ?? knockError}</ErrorText></div>}
+        {(error ?? knockError ?? witnessError) && (
+          <div className="row"><ErrorText>{error ?? knockError ?? witnessError}</ErrorText></div>
+        )}
+        {rollCall(now)?.open && profile.groupIds.length > 0 && (
+          <Link className="lock-strip" to="/friends">
+            <span>Roll call is open</span>
+            <span>How far?</span>
+          </Link>
+        )}
         {!plans && !error && <p className="row" role="status">Loading…</p>}
         {shown?.length === 0 && (
           <div className="empty">
@@ -47,6 +57,7 @@ export function Home() {
         )}
         {shown?.map((plan) => (
           <PlanRow key={plan.id} plan={plan} now={now} to={`/plans/${plan.id}`} focus={focused(plan)} knocked={knocked(plan)}
+            waiting={waitingFor(witnesses?.find((w) => w.planId === plan.id), plan, now)}
             was={plans?.find((p) => p.id === plan.replaces)?.title} />
         ))}
         {!!shown?.length && (

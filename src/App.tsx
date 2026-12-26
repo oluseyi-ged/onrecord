@@ -12,6 +12,7 @@ import { NewGroup } from './screens/NewGroup'
 import { PlanForm } from './screens/PlanForm'
 import { PlanScreen } from './screens/PlanScreen'
 import { GoalPage, WindowPage } from './screens/Reached'
+import { NewTogether, TogetherScreen } from './screens/Together'
 import { Settings } from './screens/Settings'
 import { SignIn } from './screens/SignIn'
 import { UpdateScreen } from './screens/UpdateScreen'
@@ -56,6 +57,8 @@ export function App() {
           <Route path="/groups/new" element={<NewGroup />} />
           <Route path="/g/:gid" element={<GroupScreen />} />
           <Route path="/g/:gid/settings" element={<GroupSettings />} />
+          <Route path="/g/:gid/together/new" element={<NewTogether />} />
+          <Route path="/g/:gid/together/:tid" element={<TogetherScreen />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

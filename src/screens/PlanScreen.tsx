@@ -11,6 +11,7 @@ import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { PlanGate } from './PlanGate'
 import { day } from './PlanRow'
 import { useNow } from './useNow'
+import { MyWitness, useWitnesses, waitingFor } from './Witnessing'
 
 const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const finish = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
@@ -67,6 +68,9 @@ function One({ plan }: { plan: Plan }) {
   const [deleting, setDeleting] = useState(false)
   const [revived, setRevived] = useState(false)
   const said = saidThen(plan, now)
+  const { witnesses, error: witnessError } = useWitnesses('ownerId', person.uid)
+  const witness = witnesses?.find((w) => w.planId === plan.id)
+  const waiting = waitingFor(witness, plan, now)
   const { knocks = [], error: knockError } = useKnocks('ownerId', person.uid)
   const knocked = isQuiet(plan, now) ? standing(knocks, plan, plan.id) : []
   const action = useAction()
@@ -96,14 +100,14 @@ function One({ plan }: { plan: Plan }) {
         </h1>
         <p>
           <span>
-            {plan.status === 'active' ? progressText(plan, now)
+            {waiting ? `Done, waiting for ${waiting}` : plan.status === 'active' ? progressText(plan, now)
               : { done: 'Done', dropped: 'Dropped', changed: 'Changed' }[plan.status]}
           </span>
           <span>By {finish.format(new Date(plan.finishBy))}</span>
         </p>
       </header>
       <div className="history">
-        <ErrorText>{error ?? knockError}</ErrorText>
+        <ErrorText>{error ?? knockError ?? witnessError}</ErrorText>
         {said && <p className="said">{said}</p>}
         {knocked.length > 0 && <p className="said">{knockedText(knocked)}.</p>}
         {events?.map((event) => (
@@ -114,6 +118,7 @@ function One({ plan }: { plan: Plan }) {
         ))}
         {plan.needsHelp && active && <p className="hint">Your groups can see you asked for help.</p>}
         {plan.private && <p className="hint">Private. Friends can’t see what this is.</p>}
+        {witnesses && <MyWitness plan={plan} witness={witness} />}
       </div>
       <div className="actions">
         <ErrorText>{action.error}</ErrorText>
