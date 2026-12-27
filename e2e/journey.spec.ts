@@ -368,3 +368,29 @@ test('a saved letter survives opening it offline, and a lone account deletes cle
   await other.getByRole('button', { name: 'Delete everything' }).click()
   await expect(other.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
 })
+
+test('Android gets an install button, and "Not now" is remembered', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('heading', { name: 'Put your 2027 on record.' }).waitFor()
+  await expect(page.getByRole('button', { name: 'Install the app' })).toBeHidden()
+  // A test browser never makes the offer itself, so stand in for it.
+  await page.evaluate(() => dispatchEvent(Object.assign(new Event('beforeinstallprompt'), {
+    prompt: async () => void (document.title = 'asked'),
+  })))
+  await page.getByRole('button', { name: 'Install the app' }).click()
+  await expect(page).toHaveTitle('asked')
+  await page.evaluate(() => dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: async () => {} })))
+  await page.getByRole('button', { name: 'Not now' }).click()
+  await page.reload()
+  await page.getByRole('heading', { name: 'Put your 2027 on record.' }).waitFor()
+  await expect(page.getByRole('button', { name: 'Not now' })).toBeHidden()
+})
+
+test.describe('on an iPhone', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1' })
+  test('the install steps are written out', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByText('Add to Home Screen')).toBeVisible()
+    await page.screenshot({ path: 'test-results/install-iphone.png', fullPage: true })
+  })
+})

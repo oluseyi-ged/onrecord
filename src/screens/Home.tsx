@@ -4,6 +4,7 @@ import { countdown, PLAN_LIMITS, YEAR_LOCK, type Plan } from '../plan'
 import { REVIEW_OPENS } from '../review'
 import { useMe } from '../session'
 import { ErrorText } from '../ui'
+import { InstallApp } from './InstallApp'
 import { isQuiet, knockedText, standing, useKnocks } from './Knocking'
 import { Nav } from './Nav'
 import { PlanRow } from './PlanRow'
@@ -53,6 +54,7 @@ export function Home() {
           </Link>
         )}
         <RollCallStrip now={now} />
+        <InstallApp className="row" />
         {!plans && !error && <p className="row" role="status">Loading…</p>}
         {shown?.length === 0 && (
           <div className="empty">

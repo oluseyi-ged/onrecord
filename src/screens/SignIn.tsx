@@ -12,6 +12,7 @@ import { auth } from '../firebase'
 import { useSession } from '../session'
 import { ErrorText, errorCode, Field, useAction } from '../ui'
 import { emailError, passwordError } from '../validate'
+import { InstallApp } from './InstallApp'
 
 export const REDIRECT_INSTEAD = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment']
 
@@ -112,6 +113,7 @@ export function SignIn() {
       <p className="wordmark">OnRecord</p>
       <h1 className="display">Put your 2027 on record.</h1>
       <SignInForm />
+      <InstallApp className="notice" />
     </main>
   )
 }
